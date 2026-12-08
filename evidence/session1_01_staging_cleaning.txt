@@ -1,42 +1,54 @@
-Session 1 evidence 1.1-1.2: Staging and cleaning
-Member name: Rob Aileron R. dela Rosa
-Commit tested (workspace HEAD; PR reference not provided): 53e61a5de230ccf3e6eb7ff9782332787b0e81c1
-Database used: campus_store (tested via disposable clone campus_store_s1)
-Capture date: 2026-12-09
+Session 1 | 1.1–1.2 staging and cleaning
+Member: Rob Dela Rosa | Role: ETL Engineer
+Code commit tested: 504cb34c25f739b607e41e916e0075e0b6a76239
+Database: campus_s1_20261209_030821 | Run: 2026-12-09T03:08:21.808135
 
-The source database was cloned; the source tables were not modified.
-
-1.1 Source and staging row counts
-Command: psql -X -h localhost -U postgres -d campus_store_s1 -w -v ON_ERROR_STOP=1 -a
-Output:
-\echo 1.1 source/staging comparison (all eight source tables)
-1.1 source/staging comparison (all eight source tables)
-SELECT 'branches' AS table_name, (SELECT count(*) FROM src.branches) AS source_rows, (SELECT count(*) FROM stg.stg_branches) AS staging_rows
-UNION ALL SELECT 'products', (SELECT count(*) FROM src.products), (SELECT count(*) FROM stg.stg_products)
-UNION ALL SELECT 'customers', (SELECT count(*) FROM src.customers), (SELECT count(*) FROM stg.stg_customers)
-UNION ALL SELECT 'academic_calendar', (SELECT count(*) FROM src.academic_calendar), (SELECT count(*) FROM stg.stg_academic_calendar)
-UNION ALL SELECT 'sales', (SELECT count(*) FROM src.sales), (SELECT count(*) FROM stg.stg_sales)
-UNION ALL SELECT 'enroll_students', (SELECT count(*) FROM src.enroll_students), (SELECT count(*) FROM stg.stg_enroll_students)
-UNION ALL SELECT 'enroll_courses', (SELECT count(*) FROM src.enroll_courses), (SELECT count(*) FROM stg.stg_enroll_courses)
-UNION ALL SELECT 'enroll_enrollments', (SELECT count(*) FROM src.enroll_enrollments), (SELECT count(*) FROM stg.stg_enroll_enrollments)
-ORDER BY table_name;
+SELECT 'branches' AS table_name,
+       (SELECT count(*) FROM src.branches) AS source_rows,
+       (SELECT count(*) FROM stg.stg_branches) AS staging_rows
+UNION ALL
+SELECT 'products',
+       (SELECT count(*) FROM src.products),
+       (SELECT count(*) FROM stg.stg_products)
+UNION ALL
+SELECT 'customers',
+       (SELECT count(*) FROM src.customers),
+       (SELECT count(*) FROM stg.stg_customers)
+UNION ALL
+SELECT 'academic_calendar',
+       (SELECT count(*) FROM src.academic_calendar),
+       (SELECT count(*) FROM stg.stg_academic_calendar)
+UNION ALL
+SELECT 'sales',
+       (SELECT count(*) FROM src.sales),
+       (SELECT count(*) FROM stg.stg_sales)
+UNION ALL
+SELECT 'enroll_students',
+       (SELECT count(*) FROM src.enroll_students),
+       (SELECT count(*) FROM stg.stg_enroll_students)
+UNION ALL
+SELECT 'enroll_courses',
+       (SELECT count(*) FROM src.enroll_courses),
+       (SELECT count(*) FROM stg.stg_enroll_courses)
+UNION ALL
+SELECT 'enroll_enrollments',
+       (SELECT count(*) FROM src.enroll_enrollments),
+       (SELECT count(*) FROM stg.stg_enroll_enrollments);
      table_name     | source_rows | staging_rows 
 --------------------+-------------+--------------
- academic_calendar  |           3 |            3
  branches           |           4 |            4
+ products           |          41 |           41
  customers          |          76 |           76
+ academic_calendar  |           3 |            3
+ sales              |        8815 |         8815
+ enroll_students    |          73 |           73
  enroll_courses     |          33 |           33
  enroll_enrollments |         106 |          106
- enroll_students    |          73 |           73
- products           |          41 |           41
- sales              |        8815 |         8815
 (8 rows)
 
-\echo 1.2 recorded cleaning rule counts
-1.2 recorded cleaning rule counts
-SELECT rule_name, rows_touched
-FROM audit.cleaning_rule_stats
-ORDER BY rule_name;
+
+
+SELECT rule_name, rows_touched FROM audit.cleaning_rule_stats ORDER BY rule_name;
                    rule_name                   | rows_touched 
 -----------------------------------------------+--------------
  dimensions:blank_product_categories_defaulted |            2
@@ -53,19 +65,13 @@ ORDER BY rule_name;
  sales:blank_discounts_defaulted_to_zero       |          162
  sales:code_or_case_normalized                 |          331
  sales:conflicting_copy_rows_removed           |            3
- sales:dates_standardized                      |           90
+ sales:dates_standardized                      |          221
  sales:exact_duplicate_rows_removed            |           12
- sales:rows_rejected                           |          151
+ sales:rows_rejected                           |           20
 (17 rows)
 
-\echo 1.2 rejected rows by source and reason
-1.2 rejected rows by source and reason
-SELECT source_table, reason, count(*) AS rejected_rows
-FROM rej.rejected_rows
-WHERE source_table LIKE 'src.%'
-GROUP BY source_table, reason
-ORDER BY source_table, reason;
-      source_table      |                                               reason                                               | rejected_rows 
+SELECT source_table, reason, count(*) AS rows_rejected FROM rej.rejected_rows WHERE source_table LIKE 'src.%' GROUP BY 1,2 ORDER BY 1,2;
+      source_table      |                                               reason                                               | rows_rejected 
 ------------------------+----------------------------------------------------------------------------------------------------+---------------
  src.enroll_courses     | college is missing or unrecognized                                                                 |             1
  src.enroll_courses     | course_code has conflicting records                                                                |             4
@@ -91,79 +97,20 @@ ORDER BY source_table, reason;
  src.sales              | product_code is not valid                                                                          |             4
  src.sales              | quantity is invalid                                                                                |             2
  src.sales              | quantity is invalid; line_total does not match quantity, price, and discount                       |             3
- src.sales              | sold_at is invalid                                                                                 |           134
+ src.sales              | sold_at is invalid                                                                                 |             3
  src.sales              | txn_type is invalid                                                                                |             1
 (26 rows)
 
-\echo 1.2 enrollment blank-college handling
-1.2 enrollment blank-college handling
-SELECT
-    (SELECT count(*) FROM stg.stg_enroll_students WHERE nullif(btrim(college), '') IS NULL) AS blank_student_college_source_rows,
-    (SELECT count(*) FROM stg.stg_enroll_students s JOIN int.int_enroll_students i ON i.student_id = upper(btrim(s.student_id)) WHERE nullif(btrim(s.college), '') IS NULL AND i.college_code IS NOT NULL) AS blank_student_college_rows_inferred,
-    (SELECT count(*) FROM stg.stg_enroll_courses WHERE nullif(btrim(college), '') IS NULL) AS blank_course_college_source_rows,
-    (SELECT count(*) FROM rej.rejected_rows WHERE source_table = 'src.enroll_courses' AND reason = 'college is missing or unrecognized') AS blank_or_unrecognized_course_college_rows_rejected;
- blank_student_college_source_rows | blank_student_college_rows_inferred | blank_course_college_source_rows | blank_or_unrecognized_course_college_rows_rejected 
------------------------------------+-------------------------------------+----------------------------------+----------------------------------------------------
-                                 3 |                                   3 |                                1 |                                                  1
+SELECT count(*) AS slash_timestamps_loaded
+FROM stg.stg_sales s JOIN int.int_sales i
+  ON i.receipt_no=upper(btrim(s.receipt_no)) AND i.line_no::text=btrim(s.line_no)
+WHERE btrim(s.sold_at) ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4} '
+  AND to_char(i.sold_at,'MM/DD/YYYY HH24:MI:SS')=btrim(s.sold_at);
+ slash_timestamps_loaded 
+-------------------------
+                     131
 (1 row)
 
-\echo 1.2 college alias mapping counts from both extracts
-1.2 college alias mapping counts from both extracts
-WITH colleges AS (
-    SELECT 'students' AS extract_name, college FROM stg.stg_enroll_students
-    UNION ALL SELECT 'courses', college FROM stg.stg_enroll_courses
-), aliases(alias_token, college_code) AS (
-    VALUES
-        ('CCS','CCS'),('COLLEGEOFCOMPUTERSTUDIES','CCS'),('COLLOFCOMPUTERSTUDIES','CCS'),
-        ('COE','CoE'),('COLLEGEOFENGINEERING','CoE'),('COLLOFENGINEERING','CoE'),
-        ('CBA','CBA'),('COLLEGEOFBUSINESSADMINISTRATION','CBA'),('COLLEGEOFBUSINESSADMIN','CBA'),
-        ('CAL','CAL'),('COLLEGEOFARTSLETTERS','CAL'),('COLLEGEOFARTSANDLETTERS','CAL'),('COLLOFARTSLETTERS','CAL'),
-        ('COS','CoS'),('COLLEGEOFSCIENCE','CoS'),('COLLOFSCIENCE','CoS')
-), resolved AS (
-    SELECT c.extract_name, c.college,
-           a.college_code
-    FROM colleges c
-    LEFT JOIN aliases a
-      ON a.alias_token = regexp_replace(upper(btrim(c.college)), '[^A-Z0-9]+', '', 'g')
-)
-SELECT extract_name, count(*) AS source_rows,
-       count(*) FILTER (WHERE college_code IS NOT NULL) AS recognized_and_mapped_rows,
-       count(*) FILTER (WHERE nullif(btrim(college), '') IS NULL) AS blank_rows
-FROM resolved
-GROUP BY extract_name
-ORDER BY extract_name;
- extract_name | source_rows | recognized_and_mapped_rows | blank_rows 
---------------+-------------+----------------------------+------------
- courses      |          33 |                         32 |          1
- students     |          73 |                         70 |          3
-(2 rows)
 
- What these outputs prove:
- 1.1 All eight source/staging table pairs have equal row counts; in particular, all 8,815 source sales were staged.
- 1.2 The recorded rules and reason counts below show which rows were normalized, deduplicated, defaulted, or rejected.
 
- Cleaning-rule summary (counts are from audit.cleaning_rule_stats and the rejection/mapping queries above):
-
- | Problem/rule | Action | Rows affected |
- |---|---|---:|
- | Sales codes contain whitespace or inconsistent case | Trim/uppercase the receipt, branch, product, customer, transaction, and payment codes | 331 |
- | Sales timestamps use accepted noncanonical formats | Standardize to timestamps | 90 |
- | Sales discount is blank | Default to zero | 162 |
- | Sales rows are exact copies | Remove extra copies | 12 |
- | Sales rows conflict on normalized receipt and line | Keep the newest updated_at; remove older copies | 3 |
- | Sales required values or business rules are invalid | Reject and retain raw row/reason; grouped reasons above | 151 |
- | Branch records duplicate a business key | Remove duplicate rows | 0 |
- | Product records duplicate a business key | Keep one; remove duplicate rows | 1 |
- | Customer records duplicate a business key | Keep one; remove duplicate rows | 1 |
- | Product category is blank | Default to Uncategorized | 2 |
- | Branch/product/customer dimension rows are invalid | Reject; no invalid rows occurred | 0 |
- | Student, course, or enrollment rows duplicate a business key after normalization | Remove duplicates | 1 student, 1 course, 4 enrollments |
- | Supported college spellings need standard codes | Map recognized values to the five college codes | 70 of 73 student rows and 32 of 33 course rows |
- | Student college is blank but its program maps unambiguously | Infer the college | 3 |
- | Course college is blank or unrecognized | Reject | 1 |
- | Course units are written as “three” | Normalize to numeric units | 1 |
- | Enrollment terms use supported aliases | Normalize to term codes | 80 |
- | Enrollment records have invalid values, conflicting keys, or missing cleaned student/course references | Reject and retain raw row/reason; grouped reasons above | 54 |
-
- The output includes per-rule counts recorded by the current SQL plus direct counts for college mapping/inference. Rejection-reason rows explain the rejected totals, including combined reasons.
-
+What this proves: Staging preserves the raw counts. The per-rule and reject results show which values were standardized or rejected. The slash-format check matches parsed warehouse dates to the raw values.

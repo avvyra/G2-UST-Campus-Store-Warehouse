@@ -1,12 +1,9 @@
-Session 1 evidence 1.5, 1.7-1.9: Audit, tests, rejects, freshness alert
-Member name: Rob Aileron R. dela Rosa
-Commit tested (workspace HEAD; PR reference not provided): 53e61a5de230ccf3e6eb7ff9782332787b0e81c1
-Database used: campus_store (tested via disposable clone campus_store_s1)
-Capture date: 2026-12-09
+Session 1 | 1.5, 1.7–1.9 audit, tests, rejects and freshness
+Member: Rob Dela Rosa | Role: ETL Engineer
+Code commit tested: 504cb34c25f739b607e41e916e0075e0b6a76239
+Database: campus_s1_20261209_030821 | Run: 2026-12-09T03:08:21.808135
 
-1.5 Audit totals
-Command: psql -X -h localhost -U postgres -d campus_store_s1 -w -v ON_ERROR_STOP=1 -a -f .\sql\04_tests\02_audit_totals.sql
-Output:
+Command: psql -X -d campus_s1_20261209_030821 -v ON_ERROR_STOP=1 -a -f sql/04_tests/02_audit_totals.sql
 -- SESSION 1, task 4: Audit totals
 
 /* This query compares the raw staged sales with cleaned sales and the warehouse fact.
@@ -577,7 +574,7 @@ CROSS JOIN key_reconciliation k;
 
  source_rows | loaded_intermediate_rows | fact_rows | rejected_rows | exact_duplicate_rows | conflicting_copy_rows | row_reconciliation_pass | cleaned_keys_missing_from_fact | fact_keys_absent_from_cleaned | source_pesos | exact_duplicate_pesos | conflicting_copy_pesos | rejected_winner_pesos | loaded_source_winner_pesos | source_peso_difference_unexplained | loaded_source_vs_intermediate_difference | intermediate_vs_fact_difference | unaccounted_winning_rows | unparseable_line_total_rows | money_reconciliation_pass 
 -------------+--------------------------+-----------+---------------+----------------------+-----------------------+-------------------------+--------------------------------+-------------------------------+--------------+-----------------------+------------------------+-----------------------+----------------------------+------------------------------------+------------------------------------------+---------------------------------+--------------------------+-----------------------------+---------------------------
-        8815 |                     8649 |      8649 |           151 |                   12 |                     3 | t                       |                              0 |                             0 |   1505780.60 |               1825.80 |                 965.00 |              23903.90 |                 1479085.90 |                               0.00 |                                     0.00 |                            0.00 |                        0 |                           0 | t
+        8815 |                     8780 |      8780 |            20 |                   12 |                     3 | t                       |                              0 |                             0 |   1505780.60 |               1825.80 |                 965.00 |               6330.00 |                 1496659.80 |                               0.00 |                                     0.00 |                            0.00 |                        0 |                           0 | t
 (1 row)
 
 
@@ -590,117 +587,84 @@ CROSS JOIN key_reconciliation k;
 
 -- rejected rows and removed duplicates; the differences should be explained.
 
-\echo 1.7 latest data-quality result for each test type, including freshness
-1.7 latest data-quality result for each test type, including freshness
-SELECT DISTINCT ON (test_name) test_name, test_category, tested_at, failed_rows, passed
-FROM audit.test_results
-WHERE test_category IN ('completeness', 'validity', 'uniqueness', 'consistency', 'freshness')
-ORDER BY test_name, tested_at DESC;
+
+
+SELECT DISTINCT ON (test_name) test_name,test_category,tested_at,failed_rows,passed
+FROM audit.test_results ORDER BY test_name,tested_at DESC;
            test_name            | test_category |           tested_at           | failed_rows | passed 
 --------------------------------+---------------+-------------------------------+-------------+--------
- branch_sales_freshness         | freshness     | 2026-12-09 02:39:06.470307+08 |           1 | f
- fact_dimension_key_consistency | consistency   | 2026-12-09 02:39:05.850432+08 |           0 | t
- sales_receipt_line_grain       | uniqueness    | 2026-12-09 02:39:05.850432+08 |           0 | t
- sales_required_fields          | completeness  | 2026-12-09 02:39:05.850432+08 |           0 | t
- sales_value_ranges_and_amounts | validity      | 2026-12-09 02:39:05.850432+08 |           0 | t
+ branch_sales_freshness         | freshness     | 2026-12-08 19:08:25.978998+00 |           1 | f
+ fact_dimension_key_consistency | consistency   | 2026-12-08 19:08:25.780381+00 |           0 | t
+ sales_receipt_line_grain       | uniqueness    | 2026-12-08 19:08:25.780381+00 |           0 | t
+ sales_required_fields          | completeness  | 2026-12-08 19:08:25.780381+00 |           0 | t
+ sales_value_ranges_and_amounts | validity      | 2026-12-08 19:08:25.780381+00 |           0 | t
 (5 rows)
 
-\echo 1.8 rejected rows grouped by source and reason
-1.8 rejected rows grouped by source and reason
-SELECT source_table, reason, count(*) AS rejected_rows
-FROM rej.rejected_rows
-GROUP BY source_table, reason
-ORDER BY source_table, reason;
-      source_table      |                                                 reason                                                  | rejected_rows 
-------------------------+---------------------------------------------------------------------------------------------------------+---------------
- quality_test           | branch_sales_freshness: branch BKS-QPAV is stale; latest sale was 2026-04-24 (7 days before 2026-05-01) |             2
- src.enroll_courses     | college is missing or unrecognized                                                                      |             1
- src.enroll_courses     | course_code has conflicting records                                                                     |             4
- src.enroll_courses     | course_title is missing                                                                                 |             1
- src.enroll_courses     | units is invalid                                                                                        |             2
- src.enroll_enrollments | academic_term is invalid                                                                                |             1
- src.enroll_enrollments | course_code is invalid                                                                                  |             1
- src.enroll_enrollments | course_code is not in the cleaned course extract                                                        |            18
- src.enroll_enrollments | course_code is not in the cleaned course extract; enrollment_id has conflicting duplicate records       |             1
- src.enroll_enrollments | enrollment_date is invalid                                                                              |             2
- src.enroll_enrollments | enrollment_date is invalid; student_id is not in the cleaned student extract                            |             1
- src.enroll_enrollments | enrollment_id has conflicting duplicate records                                                         |             5
- src.enroll_enrollments | status is invalid                                                                                       |             1
- src.enroll_enrollments | student_id is invalid                                                                                   |             1
- src.enroll_enrollments | student_id is invalid; student_id is not in the cleaned student extract                                 |             2
- src.enroll_enrollments | student_id is not in the cleaned student extract                                                        |             6
- src.enroll_enrollments | student_id is not in the cleaned student extract; course_code is not in the cleaned course extract      |             1
- src.enroll_students    | student_id has conflicting duplicate records                                                            |             4
- src.enroll_students    | year_level is invalid                                                                                   |             2
- src.sales              | branch_code is not valid                                                                                |             2
- src.sales              | line_total does not match quantity, price, and discount                                                 |             4
- src.sales              | product_code is missing                                                                                 |             1
- src.sales              | product_code is not valid                                                                               |             4
- src.sales              | quantity is invalid                                                                                     |             2
- src.sales              | quantity is invalid; line_total does not match quantity, price, and discount                            |             3
- src.sales              | sold_at is invalid                                                                                      |           134
- src.sales              | txn_type is invalid                                                                                     |             1
-(27 rows)
+SELECT source_table,reason,count(*) AS rejected_rows FROM rej.rejected_rows WHERE source_table LIKE 'src.%' GROUP BY 1,2 ORDER BY 1,2;
+      source_table      |                                               reason                                               | rejected_rows 
+------------------------+----------------------------------------------------------------------------------------------------+---------------
+ src.enroll_courses     | college is missing or unrecognized                                                                 |             1
+ src.enroll_courses     | course_code has conflicting records                                                                |             4
+ src.enroll_courses     | course_title is missing                                                                            |             1
+ src.enroll_courses     | units is invalid                                                                                   |             2
+ src.enroll_enrollments | academic_term is invalid                                                                           |             1
+ src.enroll_enrollments | course_code is invalid                                                                             |             1
+ src.enroll_enrollments | course_code is not in the cleaned course extract                                                   |            18
+ src.enroll_enrollments | course_code is not in the cleaned course extract; enrollment_id has conflicting duplicate records  |             1
+ src.enroll_enrollments | enrollment_date is invalid                                                                         |             2
+ src.enroll_enrollments | enrollment_date is invalid; student_id is not in the cleaned student extract                       |             1
+ src.enroll_enrollments | enrollment_id has conflicting duplicate records                                                    |             5
+ src.enroll_enrollments | status is invalid                                                                                  |             1
+ src.enroll_enrollments | student_id is invalid                                                                              |             1
+ src.enroll_enrollments | student_id is invalid; student_id is not in the cleaned student extract                            |             2
+ src.enroll_enrollments | student_id is not in the cleaned student extract                                                   |             6
+ src.enroll_enrollments | student_id is not in the cleaned student extract; course_code is not in the cleaned course extract |             1
+ src.enroll_students    | student_id has conflicting duplicate records                                                       |             4
+ src.enroll_students    | year_level is invalid                                                                              |             2
+ src.sales              | branch_code is not valid                                                                           |             2
+ src.sales              | line_total does not match quantity, price, and discount                                            |             4
+ src.sales              | product_code is missing                                                                            |             1
+ src.sales              | product_code is not valid                                                                          |             4
+ src.sales              | quantity is invalid                                                                                |             2
+ src.sales              | quantity is invalid; line_total does not match quantity, price, and discount                       |             3
+ src.sales              | sold_at is invalid                                                                                 |             3
+ src.sales              | txn_type is invalid                                                                                |             1
+(26 rows)
 
-\echo 1.8 three sample rejected rows
-1.8 three sample rejected rows
-SELECT source_table, source_row_key, reason, raw_row
-FROM rej.rejected_rows
-ORDER BY source_table, source_row_key
-LIMIT 3;
-    source_table    | source_row_key |                                                 reason                                                  |                                                                                                   raw_row                                                                                                   
---------------------+----------------+---------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- quality_test       | BKS-QPAV       | branch_sales_freshness: branch BKS-QPAV is stale; latest sale was 2026-04-24 (7 days before 2026-05-01) | {"is_stale": true, "load_date": "2026-05-01", "branch_code": "BKS-QPAV", "branch_name": "Campus Bookstore Annex, Quadricentennial Pavilion", "latest_sale_date": "2026-04-24", "days_since_latest_sale": 7}
- quality_test       | BKS-QPAV       | branch_sales_freshness: branch BKS-QPAV is stale; latest sale was 2026-04-24 (7 days before 2026-05-01) | {"is_stale": true, "load_date": "2026-05-01", "branch_code": "BKS-QPAV", "branch_name": "Campus Bookstore Annex, Quadricentennial Pavilion", "latest_sale_date": "2026-04-24", "days_since_latest_sale": 7}
- src.enroll_courses | BIO101         | college is missing or unrecognized                                                                      | {"units": "4", "college": null, "course_code": "BIO101", "course_title": "General Biology"}
+SELECT source_row_key,reason,raw_row FROM rej.rejected_rows WHERE source_table='src.sales' ORDER BY source_row_key,reject_key LIMIT 3;
+      source_row_key      |         reason          |                                                                                                                                                                     raw_row                                                                                                                                                                     
+--------------------------+-------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ BKS-MAIN-20250804-0007|3 | quantity is invalid     | {"line_no": "3", "sold_at": "2025-08-04 16:42:48", "discount": "0.00", "quantity": null, "txn_type": "SALE", "line_total": "30.00", "receipt_no": "BKS-MAIN-20250804-0007", "unit_price": "15.00", "updated_at": "2025-08-04 16:42:59", "branch_code": "BKS-MAIN", "customer_id": "C0006", "product_code": "BK-0009", "payment_method": "CASH"}
+ BKS-MAIN-20260113-0004|3 | product_code is missing | {"line_no": "3", "sold_at": "2026-01-13 10:33:14", "discount": "0.00", "quantity": "1", "txn_type": "SALE", "line_total": "1150.00", "receipt_no": "BKS-MAIN-20260113-0004", "unit_price": "1150.00", "updated_at": "2026-01-13 10:33:26", "branch_code": "BKS-MAIN", "customer_id": null, "product_code": null, "payment_method": "CASH"}
+ BKS-QPAV-20250804-0005|2 | sold_at is invalid      | {"line_no": "2", "sold_at": "N/A", "discount": "0.00", "quantity": "1", "txn_type": "SALE", "line_total": "55.00", "receipt_no": "BKS-QPAV-20250804-0005", "unit_price": "55.00", "updated_at": "2025-08-04 12:44:40", "branch_code": "BKS-QPAV", "customer_id": "C0031", "product_code": "BK-0007", "payment_method": "CASH"}
 (3 rows)
 
-\echo 1.9 branch freshness as of 2026-05-01
-1.9 branch freshness as of 2026-05-01
-SELECT b.branch_code, b.branch_name, max(s.sold_at::date) AS latest_sale_date,
-       DATE '2026-05-01' - max(s.sold_at::date) AS days_since_latest_sale,
-       (max(s.sold_at::date) IS NULL OR DATE '2026-05-01' - max(s.sold_at::date) > 2) AS is_stale
-FROM mart.dim_branch b
-LEFT JOIN int.int_sales s ON s.branch_code = b.branch_code
-GROUP BY b.branch_code, b.branch_name
-ORDER BY b.branch_code;
- branch_code |                    branch_name                    | latest_sale_date | days_since_latest_sale | is_stale 
--------------+---------------------------------------------------+------------------+------------------------+----------
- BKS-MAIN    | Campus Bookstore, Main Building                   | 2026-04-30       |                      1 | f
- BKS-QPAV    | Campus Bookstore Annex, Quadricentennial Pavilion | 2026-04-24       |                      7 | t
- CNT-CARP    | Campus Canteen, Multi-Deck Carpark                | 2026-04-30       |                      1 | f
- CNT-TYK     | Campus Canteen, Tan Yan Kee Student Center        | 2026-04-30       |                      1 | f
-(4 rows)
-
-\echo 1.9 freshness alert recorded by the latest test
-1.9 freshness alert recorded by the latest test
-SELECT alert_type, severity, message, created_at
-FROM audit.alert
-WHERE alert_type = 'FRESHNESS_FAILURE'
-ORDER BY created_at DESC
-LIMIT 1;
-    alert_type     | severity |                                 message                                  |          created_at           
--------------------+----------+--------------------------------------------------------------------------+-------------------------------
- FRESHNESS_FAILURE | WARNING  | Stale branch sales as of 2026-05-01: BKS-QPAV (7 days since latest sale) | 2026-12-09 02:39:06.470307+08
+SELECT alert_type,severity,message FROM audit.alert WHERE alert_type='FRESHNESS_FAILURE' ORDER BY created_at DESC LIMIT 1;
+    alert_type     | severity |                                 message                                  
+-------------------+----------+--------------------------------------------------------------------------
+ FRESHNESS_FAILURE | WARNING  | Stale branch sales as of 2026-05-01: BKS-QPAV (7 days since latest sale)
 (1 row)
 
-\echo 1.8 three distinct source reject examples (excluding freshness-alert records)
-1.8 three distinct source reject examples (excluding freshness-alert records)
-SELECT source_table, source_row_key, reason, raw_row
-FROM rej.rejected_rows
-WHERE source_table LIKE 'src.%'
-ORDER BY source_table, source_row_key, reject_key
-LIMIT 3;
-    source_table    | source_row_key |               reason                |                                                          raw_row                                                           
---------------------+----------------+-------------------------------------+----------------------------------------------------------------------------------------------------------------------------
- src.enroll_courses | BIO101         | college is missing or unrecognized  | {"units": "4", "college": null, "course_code": "BIO101", "course_title": "General Biology"}
- src.enroll_courses | CE201          | units is invalid                    | {"units": "0", "college": "College of Engineering", "course_code": "CE201", "course_title": "Surveying"}
- src.enroll_courses | CS102          | course_code has conflicting records | {"units": "4", "college": "College of Computer Studies", "course_code": "CS102", "course_title": "Computer Programming I"}
-(3 rows)
 
-What these outputs prove:
-1.5 The baseline audit reconciles 8,815 source rows as 8,649 loaded + 151 rejected + 12 exact duplicates + 3 older conflicting copies. Source pesos of 1,505,780.60 are fully explained by 1,825.80 in exact duplicates, 965.00 in older conflicts, 23,903.90 in rejected winners, and 1,479,085.90 loaded; both reconciliation flags are true and every unexplained difference is 0.00.
-1.7 All five required test types are present: completeness, validity, uniqueness, and consistency pass with zero failing rows; freshness fails as intended because one branch is stale.
-1.8 The grouped reason output accounts for rejects; the distinct source examples show a blank course college, invalid units, and a conflicting course key. The repeated freshness reject appears twice because the cloned database already had one prior alert-reject record and the current test appended another.
-1.9 BKS-QPAV's latest sale was 2026-04-24, seven days before the fixed 2026-05-01 load date; the warning alert records that freshness failure.
 
+Freshness script output:
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+INSERT 0 1
+SELECT 4
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+DO
+COMMIT
+
+psql:sql/04_tests/03_freshness_alert.sql:21: NOTICE:  relation "rejected_rows" already exists, skipping
+psql:sql/04_tests/03_freshness_alert.sql:30: NOTICE:  relation "test_results" already exists, skipping
+psql:sql/04_tests/03_freshness_alert.sql:38: NOTICE:  relation "alert" already exists, skipping
+psql:sql/04_tests/03_freshness_alert.sql:178: WARNING:  Freshness alert: stale branch sales as of 2026-05-01: BKS-QPAV (7 days)
+
+
+What this proves: Raw sale rows and pesos reconcile with the warehouse. Four quality checks pass; the freshness failure is expected and shows that the alert works.

@@ -1,11 +1,8 @@
-Session 1 evidence 1.10: Fact lookup plan
-Member name: Rob Aileron R. dela Rosa
-Commit tested (workspace HEAD; PR reference not provided): 53e61a5de230ccf3e6eb7ff9782332787b0e81c1
-Database used: campus_store (tested via disposable clone campus_store_s1)
-Capture date: 2026-12-09
+Session 1 | 1.10 fact key lookup plan
+Member: Rob Dela Rosa | Role: ETL Engineer
+Code commit tested: 504cb34c25f739b607e41e916e0075e0b6a76239
+Database: campus_s1_20261209_030821 | Run: 2026-12-09T03:08:21.808135
 
-Command: psql -X -h localhost -U postgres -d campus_store_s1 -w -v ON_ERROR_STOP=1 -a
-SQL and actual EXPLAIN (ANALYZE, BUFFERS) output:
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT
     s.receipt_no,
@@ -43,56 +40,48 @@ LEFT JOIN LATERAL (
 ) p ON true
 LEFT JOIN mart.dim_customer c
     ON c.customer_id = s.customer_id;
-                                                                                       QUERY PLAN                                                                                        
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Nested Loop Left Join  (cost=46.03..47135.87 rows=8649 width=115) (actual time=0.493..41.511 rows=8649 loops=1)
-   Buffers: shared hit=17742
-   ->  Nested Loop Left Join  (cost=45.87..46908.12 rows=8649 width=111) (actual time=0.478..37.561 rows=8649 loops=1)
-         Buffers: shared hit=17591
-         ->  Hash Left Join  (cost=37.69..455.15 rows=8649 width=103) (actual time=0.392..7.120 rows=8649 loops=1)
+                                                                                 QUERY PLAN                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Hash Left Join  (cost=73.50..32190.33 rows=3888 width=288) (actual time=0.393..36.523 rows=8780 loops=1)
+   Hash Cond: (s.customer_id = c.customer_id)
+   Buffers: shared hit=17710
+   ->  Nested Loop Left Join  (cost=52.03..32158.56 rows=3888 width=284) (actual time=0.313..33.630 rows=8780 loops=1)
+         Buffers: shared hit=17709
+         ->  Hash Left Join  (cost=43.85..247.80 rows=3888 width=276) (actual time=0.271..8.008 rows=8780 loops=1)
                Hash Cond: (s.branch_code = b.branch_code)
-               Buffers: shared hit=293
-               ->  Hash Left Join  (cost=16.21..410.78 rows=8649 width=99) (actual time=0.326..5.099 rows=8649 loops=1)
+               Buffers: shared hit=149
+               ->  Hash Left Join  (cost=22.38..216.03 rows=3888 width=272) (actual time=0.237..5.590 rows=8780 loops=1)
                      Hash Cond: ((s.sold_at)::date = d.full_date)
-                     Buffers: shared hit=292
-                     ->  Seq Scan on int_sales s  (cost=0.00..370.49 rows=8649 width=91) (actual time=0.096..1.458 rows=8649 loops=1)
-                           Buffers: shared hit=284
-                     ->  Hash  (cost=11.65..11.65 rows=365 width=12) (actual time=0.189..0.190 rows=365 loops=1)
+                     Buffers: shared hit=148
+                     ->  Seq Scan on int_sales s  (cost=0.00..182.88 rows=3888 width=264) (actual time=0.017..1.231 rows=8780 loops=1)
+                           Buffers: shared hit=144
+                     ->  Hash  (cost=15.50..15.50 rows=550 width=12) (actual time=0.184..0.185 rows=365 loops=1)
                            Buckets: 1024  Batches: 1  Memory Usage: 24kB
-                           Buffers: shared hit=8
-                           ->  Seq Scan on dim_date d  (cost=0.00..11.65 rows=365 width=12) (actual time=0.047..0.125 rows=365 loops=1)
-                                 Buffers: shared hit=8
-               ->  Hash  (cost=15.10..15.10 rows=510 width=36) (actual time=0.030..0.030 rows=4 loops=1)
+                           Buffers: shared hit=4
+                           ->  Seq Scan on dim_date d  (cost=0.00..15.50 rows=550 width=12) (actual time=0.008..0.096 rows=365 loops=1)
+                                 Buffers: shared hit=4
+               ->  Hash  (cost=15.10..15.10 rows=510 width=36) (actual time=0.011..0.011 rows=4 loops=1)
                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
                      Buffers: shared hit=1
-                     ->  Seq Scan on dim_branch b  (cost=0.00..15.10 rows=510 width=36) (actual time=0.018..0.019 rows=4 loops=1)
+                     ->  Seq Scan on dim_branch b  (cost=0.00..15.10 rows=510 width=36) (actual time=0.004..0.005 rows=4 loops=1)
                            Buffers: shared hit=1
-         ->  Memoize  (cost=8.19..8.21 rows=1 width=8) (actual time=0.003..0.003 rows=1 loops=8649)
-               Cache Key: s.product_code, s.sold_at, s.sold_at
-               Cache Mode: binary
-               Hits: 0  Misses: 8649  Evictions: 0  Overflows: 0  Memory Usage: 1082kB
-               Buffers: shared hit=17298
-               ->  Subquery Scan on p  (cost=8.18..8.20 rows=1 width=8) (actual time=0.002..0.003 rows=1 loops=8649)
-                     Buffers: shared hit=17298
-                     ->  Aggregate  (cost=8.18..8.19 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=8649)
-                           Buffers: shared hit=17298
-                           ->  Index Scan using dim_product_product_code_valid_from_key on dim_product dp  (cost=0.15..8.17 rows=1 width=4) (actual time=0.002..0.002 rows=1 loops=8649)
-                                 Index Cond: ((product_code = s.product_code) AND (valid_from <= s.sold_at))
-                                 Filter: (s.sold_at < valid_to)
-                                 Buffers: shared hit=17298
-   ->  Memoize  (cost=0.15..0.17 rows=1 width=10) (actual time=0.000..0.000 rows=1 loops=8649)
-         Cache Key: s.customer_id
-         Cache Mode: logical
-         Hits: 8572  Misses: 77  Evictions: 0  Overflows: 0  Memory Usage: 9kB
-         Buffers: shared hit=151
-         ->  Index Scan using dim_customer_customer_id_key on dim_customer c  (cost=0.14..0.16 rows=1 width=10) (actual time=0.002..0.002 rows=1 loops=77)
-               Index Cond: (customer_id = s.customer_id)
-               Buffers: shared hit=151
+         ->  Aggregate  (cost=8.18..8.19 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=8780)
+               Buffers: shared hit=17560
+               ->  Index Scan using dim_product_product_code_valid_from_key on dim_product dp  (cost=0.15..8.17 rows=1 width=4) (actual time=0.002..0.002 rows=1 loops=8780)
+                     Index Cond: ((product_code = s.product_code) AND (valid_from <= s.sold_at))
+                     Filter: (s.sold_at < valid_to)
+                     Buffers: shared hit=17560
+   ->  Hash  (cost=15.10..15.10 rows=510 width=36) (actual time=0.060..0.061 rows=76 loops=1)
+         Buckets: 1024  Batches: 1  Memory Usage: 12kB
+         Buffers: shared hit=1
+         ->  Seq Scan on dim_customer c  (cost=0.00..15.10 rows=510 width=36) (actual time=0.012..0.030 rows=76 loops=1)
+               Buffers: shared hit=1
  Planning:
-   Buffers: shared hit=567
- Planning Time: 25.465 ms
- Execution Time: 44.472 ms
-(47 rows)
+   Buffers: shared hit=546
+ Planning Time: 2.244 ms
+ Execution Time: 37.347 ms
+(38 rows)
 
- What this proves: The measured lookup returns all 8,649 cleaned sales. PostgreSQL uses hash left joins for date and branch, then a nested-loop lateral product lookup with an index scan on product code/valid_from; the customer lookup is indexed and memoized. The plan reports 17,742 shared-buffer hits and no physical reads, with 44.472 ms execution time (25.465 ms planning time) on this run.
 
+
+What this proves: The real fact lookup was measured without inserting rows. Top join: Hash Left Join. Buffers: shared hit=17710. Execution Time: 37.347 ms
