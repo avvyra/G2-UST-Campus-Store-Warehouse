@@ -1,0 +1,201 @@
+Checklist 2.12: actual EXPLAIN (ANALYZE, BUFFERS) for the same Q4a query with a live aggregate then a materialized summary.
+Captured on PostgreSQL 16.15 after the full build; no parallel rebuild was running. Command: sql/06_analytics/performance_q4.sql.
+
+Pager usage is off.
+ANALYZE
+ANALYZE
+ANALYZE
+ANALYZE
+=== BEFORE: Q4a on the live view, aggregating receipt lines ===
+                                                                                         QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=1257.95..1257.95 rows=2 width=179) (actual time=14.482..14.492 rows=48 loops=1)
+   Sort Key: s.branch_code, s.month_start, s.term_key
+   Sort Method: quicksort  Memory: 29kB
+   Buffers: shared hit=340
+   CTE slices
+     ->  Hash Left Join  (cost=1229.47..1234.17 rows=164 width=52) (actual time=14.085..14.150 rows=48 loops=1)
+           Hash Cond: ((b.branch_key = s_1.branch_key) AND (((date_trunc('month'::text, (d.full_date)::timestamp with time zone))::date) = s_1.month_start) AND (d.term_key = s_1.term_key))
+           Buffers: shared hit=339
+           ->  Nested Loop  (cost=586.53..589.94 rows=164 width=20) (actual time=6.738..6.790 rows=48 loops=1)
+                 Buffers: shared hit=172
+                 ->  Unique  (cost=586.53..586.84 rows=41 width=8) (actual time=6.728..6.767 rows=12 loops=1)
+                       Buffers: shared hit=171
+                       ->  Sort  (cost=586.53..586.63 rows=41 width=8) (actual time=6.728..6.748 rows=289 loops=1)
+                             Sort Key: ((date_trunc('month'::text, (d.full_date)::timestamp with time zone))::date), d.term_key
+                             Sort Method: quicksort  Memory: 34kB
+                             Buffers: shared hit=171
+                             ->  Nested Loop  (cost=575.89..585.43 rows=41 width=8) (actual time=6.538..6.677 rows=289 loops=1)
+                                   Buffers: shared hit=171
+                                   ->  Aggregate  (cost=575.74..575.75 rows=1 width=8) (actual time=6.507..6.509 rows=1 loops=1)
+                                         Buffers: shared hit=167
+                                         ->  HashAggregate  (cost=480.84..531.94 rows=2920 width=52) (actual time=6.471..6.504 rows=40 loops=1)
+                                               Group Key: fct_sales.branch_key, (date_trunc('month'::text, (d_1.full_date)::timestamp with time zone))::date, fct_sales.term_key
+                                               Batches: 1  Memory Usage: 121kB
+                                               Buffers: shared hit=167
+                                               ->  Hash Join  (cost=12.21..363.85 rows=9359 width=16) (actual time=0.118..4.675 rows=9359 loops=1)
+                                                     Hash Cond: (fct_sales.date_key = d_1.date_key)
+                                                     Buffers: shared hit=167
+                                                     ->  Seq Scan on fct_sales  (cost=0.00..256.59 rows=9359 width=12) (actual time=0.004..0.656 rows=9359 loops=1)
+                                                           Buffers: shared hit=163
+                                                     ->  Hash  (cost=7.65..7.65 rows=365 width=8) (actual time=0.092..0.093 rows=365 loops=1)
+                                                           Buckets: 1024  Batches: 1  Memory Usage: 23kB
+                                                           Buffers: shared hit=4
+                                                           ->  Seq Scan on dim_date d_1  (cost=0.00..7.65 rows=365 width=8) (actual time=0.005..0.041 rows=365 loops=1)
+                                                                 Buffers: shared hit=4
+                                   ->  Index Scan using dim_date_full_date_key on dim_date d  (cost=0.15..8.97 rows=41 width=8) (actual time=0.027..0.063 rows=289 loops=1)
+                                         Index Cond: ((full_date >= (min((min(d_1.full_date))))) AND (full_date <= (max((max(d_1.full_date))))))
+                                         Buffers: shared hit=4
+                 ->  Materialize  (cost=0.00..1.06 rows=4 width=12) (actual time=0.001..0.001 rows=4 loops=12)
+                       Buffers: shared hit=1
+                       ->  Seq Scan on dim_branch b  (cost=0.00..1.04 rows=4 width=12) (actual time=0.005..0.007 rows=4 loops=1)
+                             Buffers: shared hit=1
+           ->  Hash  (cost=591.84..591.84 rows=2920 width=44) (actual time=7.319..7.320 rows=40 loops=1)
+                 Buckets: 4096  Batches: 1  Memory Usage: 35kB
+                 Buffers: shared hit=167
+                 ->  Subquery Scan on s_1  (cost=504.24..591.84 rows=2920 width=44) (actual time=7.273..7.302 rows=40 loops=1)
+                       Buffers: shared hit=167
+                       ->  HashAggregate  (cost=504.24..562.64 rows=2920 width=52) (actual time=7.272..7.296 rows=40 loops=1)
+                             Group Key: fct_sales_1.branch_key, (date_trunc('month'::text, (d_2.full_date)::timestamp with time zone))::date, fct_sales_1.term_key
+                             Batches: 1  Memory Usage: 129kB
+                             Buffers: shared hit=167
+                             ->  Hash Join  (cost=12.21..363.85 rows=9359 width=22) (actual time=0.110..5.059 rows=9359 loops=1)
+                                   Hash Cond: (fct_sales_1.date_key = d_2.date_key)
+                                   Buffers: shared hit=167
+                                   ->  Seq Scan on fct_sales fct_sales_1  (cost=0.00..256.59 rows=9359 width=22) (actual time=0.002..0.740 rows=9359 loops=1)
+                                         Buffers: shared hit=163
+                                   ->  Hash  (cost=7.65..7.65 rows=365 width=8) (actual time=0.087..0.087 rows=365 loops=1)
+                                         Buckets: 1024  Batches: 1  Memory Usage: 23kB
+                                         Buffers: shared hit=4
+                                         ->  Seq Scan on dim_date d_2  (cost=0.00..7.65 rows=365 width=8) (actual time=0.003..0.037 rows=365 loops=1)
+                                               Buffers: shared hit=4
+   ->  WindowAgg  (cost=18.91..23.77 rows=2 width=179) (actual time=14.379..14.438 rows=48 loops=1)
+         Buffers: shared hit=340
+         ->  Incremental Sort  (cost=18.91..23.72 rows=2 width=147) (actual time=14.372..14.396 rows=48 loops=1)
+               Sort Key: s.branch_key, s.term_key, s.month_start
+               Presorted Key: s.branch_key
+               Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+               Buffers: shared hit=340
+               ->  Merge Join  (cost=14.16..23.63 rows=1 width=147) (actual time=14.286..14.361 rows=48 loops=1)
+                     Merge Cond: ((slices.branch_key = s.branch_key) AND (slices.month_start = s.month_start))
+                     Buffers: shared hit=340
+                     ->  WindowAgg  (cost=9.31..16.28 rows=164 width=72) (actual time=14.203..14.260 rows=40 loops=1)
+                           Buffers: shared hit=339
+                           ->  GroupAggregate  (cost=9.31..13.00 rows=164 width=40) (actual time=14.195..14.224 rows=40 loops=1)
+                                 Group Key: slices.branch_key, slices.month_start
+                                 Buffers: shared hit=339
+                                 ->  Sort  (cost=9.31..9.72 rows=164 width=40) (actual time=14.189..14.192 rows=48 loops=1)
+                                       Sort Key: slices.branch_key, slices.month_start
+                                       Sort Method: quicksort  Memory: 27kB
+                                       Buffers: shared hit=339
+                                       ->  CTE Scan on slices  (cost=0.00..3.28 rows=164 width=40) (actual time=14.088..14.164 rows=48 loops=1)
+                                             Buffers: shared hit=339
+                     ->  Sort  (cost=4.85..4.86 rows=4 width=83) (actual time=0.079..0.082 rows=48 loops=1)
+                           Sort Key: s.branch_key, s.month_start
+                           Sort Method: quicksort  Memory: 28kB
+                           Buffers: shared hit=1
+                           ->  Hash Join  (cost=1.09..4.81 rows=4 width=83) (actual time=0.030..0.044 rows=48 loops=1)
+                                 Hash Cond: (s.term_key = t.term_key)
+                                 Buffers: shared hit=1
+                                 ->  CTE Scan on slices s  (cost=0.00..3.28 rows=164 width=76) (actual time=0.000..0.006 rows=48 loops=1)
+                                 ->  Hash  (cost=1.04..1.04 rows=4 width=11) (actual time=0.010..0.011 rows=4 loops=1)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                       Buffers: shared hit=1
+                                       ->  Seq Scan on dim_term t  (cost=0.00..1.04 rows=4 width=11) (actual time=0.007..0.008 rows=4 loops=1)
+                                             Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=147
+ Planning Time: 1.096 ms
+ Execution Time: 14.795 ms
+(98 rows)
+
+psql:/tmp/campus-s2-full/sql/06_analytics/performance_q4.sql:15: NOTICE:  relation "mv_branch_month_term_sales" already exists, skipping
+CREATE MATERIALIZED VIEW
+REFRESH MATERIALIZED VIEW
+ANALYZE
+=== AFTER: same Q4a query on the refreshed branch-month-term summary ===
+                                                                                         QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=43.22..43.22 rows=2 width=179) (actual time=0.616..0.621 rows=48 loops=1)
+   Sort Key: s.branch_code, s.month_start, s.term_key
+   Sort Method: quicksort  Memory: 29kB
+   Buffers: shared hit=8
+   CTE slices
+     ->  Merge Left Join  (cost=14.86..19.44 rows=164 width=52) (actual time=0.264..0.342 rows=48 loops=1)
+           Merge Cond: ((((date_trunc('month'::text, (d.full_date)::timestamp with time zone))::date) = s_1.month_start) AND (d.term_key = s_1.term_key))
+           Join Filter: (s_1.branch_key = b.branch_key)
+           Rows Removed by Join Filter: 120
+           Buffers: shared hit=7
+           ->  Nested Loop  (cost=12.39..15.80 rows=164 width=20) (actual time=0.240..0.285 rows=48 loops=1)
+                 Buffers: shared hit=6
+                 ->  Unique  (cost=12.39..12.70 rows=41 width=8) (actual time=0.234..0.269 rows=12 loops=1)
+                       Buffers: shared hit=5
+                       ->  Sort  (cost=12.39..12.50 rows=41 width=8) (actual time=0.234..0.246 rows=289 loops=1)
+                             Sort Key: ((date_trunc('month'::text, (d.full_date)::timestamp with time zone))::date), d.term_key
+                             Sort Method: quicksort  Memory: 34kB
+                             Buffers: shared hit=5
+                             ->  Nested Loop  (cost=1.75..11.29 rows=41 width=8) (actual time=0.042..0.187 rows=289 loops=1)
+                                   Buffers: shared hit=5
+                                   ->  Aggregate  (cost=1.60..1.61 rows=1 width=8) (actual time=0.023..0.024 rows=1 loops=1)
+                                         Buffers: shared hit=1
+                                         ->  Seq Scan on mv_branch_month_term_sales  (cost=0.00..1.40 rows=40 width=8) (actual time=0.008..0.011 rows=40 loops=1)
+                                               Buffers: shared hit=1
+                                   ->  Index Scan using dim_date_full_date_key on dim_date d  (cost=0.15..8.97 rows=41 width=8) (actual time=0.013..0.055 rows=289 loops=1)
+                                         Index Cond: ((full_date >= (min(mv_branch_month_term_sales.first_sale_date))) AND (full_date <= (max(mv_branch_month_term_sales.last_sale_date))))
+                                         Buffers: shared hit=4
+                 ->  Materialize  (cost=0.00..1.06 rows=4 width=12) (actual time=0.000..0.001 rows=4 loops=12)
+                       Buffers: shared hit=1
+                       ->  Seq Scan on dim_branch b  (cost=0.00..1.04 rows=4 width=12) (actual time=0.003..0.003 rows=4 loops=1)
+                             Buffers: shared hit=1
+           ->  Sort  (cost=2.46..2.56 rows=40 width=19) (actual time=0.017..0.024 rows=157 loops=1)
+                 Sort Key: s_1.month_start, s_1.term_key
+                 Sort Method: quicksort  Memory: 26kB
+                 Buffers: shared hit=1
+                 ->  Seq Scan on mv_branch_month_term_sales s_1  (cost=0.00..1.40 rows=40 width=19) (actual time=0.002..0.005 rows=40 loops=1)
+                       Buffers: shared hit=1
+   ->  WindowAgg  (cost=18.91..23.77 rows=2 width=179) (actual time=0.515..0.576 rows=48 loops=1)
+         Buffers: shared hit=8
+         ->  Incremental Sort  (cost=18.91..23.72 rows=2 width=147) (actual time=0.510..0.535 rows=48 loops=1)
+               Sort Key: s.branch_key, s.term_key, s.month_start
+               Presorted Key: s.branch_key
+               Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+               Buffers: shared hit=8
+               ->  Merge Join  (cost=14.16..23.63 rows=1 width=147) (actual time=0.434..0.510 rows=48 loops=1)
+                     Merge Cond: ((slices.branch_key = s.branch_key) AND (slices.month_start = s.month_start))
+                     Buffers: shared hit=8
+                     ->  WindowAgg  (cost=9.31..16.28 rows=164 width=72) (actual time=0.384..0.442 rows=40 loops=1)
+                           Buffers: shared hit=7
+                           ->  GroupAggregate  (cost=9.31..13.00 rows=164 width=40) (actual time=0.377..0.408 rows=40 loops=1)
+                                 Group Key: slices.branch_key, slices.month_start
+                                 Buffers: shared hit=7
+                                 ->  Sort  (cost=9.31..9.72 rows=164 width=40) (actual time=0.372..0.374 rows=48 loops=1)
+                                       Sort Key: slices.branch_key, slices.month_start
+                                       Sort Method: quicksort  Memory: 27kB
+                                       Buffers: shared hit=7
+                                       ->  CTE Scan on slices  (cost=0.00..3.28 rows=164 width=40) (actual time=0.265..0.358 rows=48 loops=1)
+                                             Buffers: shared hit=7
+                     ->  Sort  (cost=4.85..4.86 rows=4 width=83) (actual time=0.048..0.051 rows=48 loops=1)
+                           Sort Key: s.branch_key, s.month_start
+                           Sort Method: quicksort  Memory: 28kB
+                           Buffers: shared hit=1
+                           ->  Hash Join  (cost=1.09..4.81 rows=4 width=83) (actual time=0.013..0.026 rows=48 loops=1)
+                                 Hash Cond: (s.term_key = t.term_key)
+                                 Buffers: shared hit=1
+                                 ->  CTE Scan on slices s  (cost=0.00..3.28 rows=164 width=76) (actual time=0.000..0.004 rows=48 loops=1)
+                                 ->  Hash  (cost=1.04..1.04 rows=4 width=11) (actual time=0.006..0.006 rows=4 loops=1)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                       Buffers: shared hit=1
+                                       ->  Seq Scan on dim_term t  (cost=0.00..1.04 rows=4 width=11) (actual time=0.003..0.004 rows=4 loops=1)
+                                             Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=36
+ Planning Time: 0.568 ms
+ Execution Time: 0.760 ms
+(75 rows)
+
+=== Validate live and materialized inputs are identical ===
+ mismatched_summary_rows
+-------------------------
+                       0
+(1 row)
+
