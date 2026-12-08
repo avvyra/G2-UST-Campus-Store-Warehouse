@@ -161,6 +161,16 @@ tokens AS (
             ' ',
             ''
         ) AS line_total_token,
+        -- Convert the POS month/day/year export to ISO before parsing. This
+        -- keeps the result independent of the database session's DateStyle.
+        CASE
+            WHEN btrim(l.sold_at) ~
+                 '^[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
+            THEN substring(btrim(l.sold_at), 7, 4) || '-'
+              || substring(btrim(l.sold_at), 1, 2) || '-'
+              || substring(btrim(l.sold_at), 4, 2)
+              || substring(btrim(l.sold_at), 11)
+        END AS slash_sold_at_iso,
         upper(nullif(btrim(l.payment_method), '')) AS clean_payment
     FROM latest l
 ),
@@ -181,6 +191,8 @@ typed AS (
                     'timestamp without time zone'
                  )
             THEN btrim(t.sold_at)::timestamp
+            WHEN pg_input_is_valid(t.slash_sold_at_iso, 'timestamp without time zone')
+            THEN t.slash_sold_at_iso::timestamp
             ELSE NULL
         END AS clean_sold_at,
         CASE
