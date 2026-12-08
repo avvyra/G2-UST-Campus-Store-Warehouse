@@ -56,11 +56,45 @@ WITH exact_deduplicated AS (
     SELECT DISTINCT *
     FROM stg.stg_sales
 ),
+normalized_keys AS (
+    SELECT
+        d.*,
+        upper(btrim(d.receipt_no)) AS key_receipt,
+        CASE
+            WHEN pg_input_is_valid(btrim(d.line_no), 'integer')
+            THEN btrim(d.line_no)::integer
+            ELSE NULL
+        END AS key_line
+    FROM exact_deduplicated d
+),
 ranked AS (
     SELECT
         d.*,
         row_number() OVER (
-            PARTITION BY upper(btrim(d.receipt_no)), btrim(d.line_no)
+            PARTITION BY
+                CASE
+                    WHEN d.key_receipt IS NOT NULL
+                     AND d.key_receipt <> ''
+                     AND d.key_line >= 1
+                    THEN d.key_receipt
+                END,
+                CASE
+                    WHEN d.key_receipt IS NOT NULL
+                     AND d.key_receipt <> ''
+                     AND d.key_line >= 1
+                    THEN d.key_line
+                END,
+                CASE
+                    WHEN d.key_receipt IS NULL
+                      OR d.key_receipt = ''
+                      OR d.key_line IS NULL
+                      OR d.key_line < 1
+                    THEN (
+                        to_jsonb(d)
+                        - 'key_receipt'
+                        - 'key_line'
+                    )::text
+                END
             ORDER BY
                 CASE
                     WHEN pg_input_is_valid(
@@ -70,9 +104,13 @@ ranked AS (
                     THEN btrim(d.updated_at)::timestamp
                     ELSE NULL
                 END DESC NULLS LAST,
-                to_jsonb(d)::text DESC
+                (
+                    to_jsonb(d)
+                    - 'key_receipt'
+                    - 'key_line'
+                )::text DESC
         ) AS copy_rank
-    FROM exact_deduplicated d
+    FROM normalized_keys d
 ),
 latest AS (
     SELECT *
@@ -82,12 +120,8 @@ latest AS (
 tokens AS (
     SELECT
         l.*,
-        upper(btrim(l.receipt_no)) AS clean_receipt,
-        CASE
-            WHEN pg_input_is_valid(btrim(l.line_no), 'integer')
-            THEN btrim(l.line_no)::integer
-            ELSE NULL
-        END AS clean_line,
+        l.key_receipt AS clean_receipt,
+        l.key_line AS clean_line,
         upper(btrim(l.branch_code)) AS clean_branch,
         upper(btrim(l.product_code)) AS clean_product,
         CASE
@@ -342,15 +376,7 @@ INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
 SELECT
     'sales:conflicting_copy_rows_removed',
     (SELECT count(*) FROM (SELECT DISTINCT * FROM stg.stg_sales) d)
-    - (
-        SELECT count(*)
-        FROM (
-            SELECT DISTINCT
-                upper(btrim(receipt_no)),
-                btrim(line_no)
-            FROM stg.stg_sales
-        ) k
-    );
+    - (SELECT count(*) FROM session1_sales_candidates);
 
 INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
 SELECT

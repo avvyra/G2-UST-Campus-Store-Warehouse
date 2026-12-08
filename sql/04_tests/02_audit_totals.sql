@@ -7,6 +7,8 @@ Peso totals use parsed source line_total values. Duplicate and rejected amounts
 are shown separately so the difference from the loaded warehouse amount is visible.
 Run this query after each load. A successful reconciliation should show:
 row_reconciliation_pass = true
+cleaned_keys_missing_from_fact = 0
+fact_keys_absent_from_cleaned = 0
 source_peso_difference_unexplained = 0
 loaded_source_vs_intermediate_difference = 0
 intermediate_vs_fact_difference = 0
@@ -18,7 +20,6 @@ WITH source_rows AS (
     SELECT
         s.*,
         upper(btrim(s.receipt_no)) AS audit_receipt_no,
-        btrim(s.line_no) AS audit_line_token,
         CASE
             WHEN pg_input_is_valid(btrim(s.line_no), 'integer')
             THEN btrim(s.line_no)::integer
@@ -68,7 +69,26 @@ version_ranked AS (
     SELECT
         exact_ranked.*,
         row_number() OVER (
-            PARTITION BY audit_receipt_no, audit_line_token
+            PARTITION BY
+                CASE
+                    WHEN audit_receipt_no IS NOT NULL
+                     AND audit_receipt_no <> ''
+                     AND audit_line_integer >= 1
+                    THEN audit_receipt_no
+                END,
+                CASE
+                    WHEN audit_receipt_no IS NOT NULL
+                     AND audit_receipt_no <> ''
+                     AND audit_line_integer >= 1
+                    THEN audit_line_integer
+                END,
+                CASE
+                    WHEN audit_receipt_no IS NULL
+                      OR audit_receipt_no = ''
+                      OR audit_line_integer IS NULL
+                      OR audit_line_integer < 1
+                    THEN audit_raw_sort_key
+                END
             ORDER BY
                 audit_updated_at DESC NULLS LAST,
                 audit_raw_sort_key DESC
@@ -125,8 +145,7 @@ winner_rows AS (
        AND i.line_no = v.audit_line_integer
     LEFT JOIN rej.rejected_rows r
         ON r.source_table = 'src.sales'
-       AND r.source_row_key =
-           concat(v.audit_receipt_no, '|', v.audit_line_integer)
+       AND r.raw_row = v.audit_raw_row
     WHERE v.version_number = 1
 ),
 source_totals AS (
@@ -179,6 +198,29 @@ fact_totals AS (
         count(*) AS fact_rows,
         coalesce(sum(line_amount), 0) AS fact_pesos
     FROM mart.fct_sales
+),
+key_reconciliation AS (
+    SELECT
+        (
+            SELECT count(*)
+            FROM int.int_sales s
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM mart.fct_sales f
+                WHERE f.receipt_no = s.receipt_no
+                  AND f.line_no = s.line_no
+            )
+        ) AS cleaned_keys_missing_from_fact,
+        (
+            SELECT count(*)
+            FROM mart.fct_sales f
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM int.int_sales s
+                WHERE s.receipt_no = f.receipt_no
+                  AND s.line_no = f.line_no
+            )
+        ) AS fact_keys_absent_from_cleaned
 )
 SELECT
     s.source_rows,
@@ -196,7 +238,12 @@ SELECT
         AND wt.loaded_winner_rows = w.intermediate_rows
         AND wt.rejected_winner_rows = r.rejected_rows
         AND wt.unaccounted_winning_rows = 0
+        AND f.fact_rows = w.intermediate_rows
+        AND k.cleaned_keys_missing_from_fact = 0
+        AND k.fact_keys_absent_from_cleaned = 0
     ) AS row_reconciliation_pass,
+    k.cleaned_keys_missing_from_fact,
+    k.fact_keys_absent_from_cleaned,
 
     s.source_pesos,
     d.exact_duplicate_pesos,
@@ -233,8 +280,10 @@ CROSS JOIN duplicate_totals d
 CROSS JOIN winner_totals wt
 CROSS JOIN reject_totals r
 CROSS JOIN warehouse_totals w
-CROSS JOIN fact_totals f;
+CROSS JOIN fact_totals f
+CROSS JOIN key_reconciliation k;
 
--- Using this reconciliation can account for every source sale row and peso.
+-- This reconciliation accounts for every source sale row and peso. It also
+-- checks fact row counts and both directions of receipt-line key coverage.
 -- The warehouse total is expected to differ from the raw source total by
--- rejected rows and removed duplicates, the discrepancies should be explained.
+-- rejected rows and removed duplicates; the differences should be explained.

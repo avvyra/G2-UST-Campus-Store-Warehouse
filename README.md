@@ -25,21 +25,40 @@ There is **no pre-made mart**. You get the design and the raw data. Your group b
 Everything marked `TODO` is your work: staging, cleaning rules, loads, tests, CDC, history, queries,
 the metric, the dashboard, security, the recovery drill and the runbook.
 
-## Set up (10 minutes)
+## Set up and run Session 1 (PostgreSQL 16)
 
-You need PostgreSQL 16 with `psql`. Load the source the same way you loaded `lecture7_db.sql`.
-In a terminal, inside this folder (not inside `psql`):
+You need PostgreSQL 16 with `psql`. Run these commands in a terminal from the repository
+root, not from inside the `psql` prompt. The source data is loaded first, followed by setup,
+staging, cleaning, dimensions, the fact table, and the Session 1 tests:
 
-```
+```powershell
 createdb campus_store
 psql -d campus_store -f source/01_campus_store_source.sql
 psql -d campus_store -f sql/00_setup/01_schemas.sql
 psql -d campus_store -f sql/00_setup/02_star_schema.sql
-psql -d campus_store
+psql -d campus_store -f sql/01_staging/01_stage_source.sql
+psql -d campus_store -f sql/02_intermediate/01_clean_sales.sql
+psql -d campus_store -f sql/02_intermediate/02_clean_dimensions.sql
+psql -d campus_store -f sql/02_intermediate/03_clean_enrollment.sql
+psql -d campus_store -f sql/03_marts/01_load_dimensions.sql
+psql -d campus_store -f sql/03_marts/03_shared_dimensions.sql
+psql -d campus_store -f sql/03_marts/02_load_fct_sales.sql
+psql -d campus_store -f sql/04_tests/01_data_quality_tests.sql
+psql -d campus_store -f sql/04_tests/02_audit_totals.sql
+psql -d campus_store -f sql/04_tests/03_freshness_alert.sql
 ```
 
-The first file prints the row counts of the source. `src.sales` should have 8,815 rows.
-To start over at any time: `dropdb campus_store`, then run the four commands again.
+Run only `source/01_campus_store_source.sql` for Session 1. Do not run source files 02–06;
+they introduce Session 2 changes. The source load prints its row counts, and `src.sales`
+should have 8,815 rows. Verification queries commented at the end of the SQL scripts should
+be run separately after the corresponding script succeeds. Save their output in `evidence/`.
+
+To start over, drop and recreate the database, then rerun the commands above:
+`dropdb campus_store` followed by `createdb campus_store`.
+
+For the receipt-line and fact-key regression checks, use a disposable clone of the baseline
+database. Do not add test rows to the supplied source files or the database used for the final
+baseline evidence.
 
 **Rules for the source.** Schema `src` is the store's system. Read from it, never edit it by hand.
 Only the numbered files in `source/` change it. Run each of those files **once**, in order, and only
