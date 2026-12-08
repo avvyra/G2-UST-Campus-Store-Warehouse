@@ -45,3 +45,30 @@ Add your own records below this one (ADR-002, ADR-003, …), one short paragraph
 - Where the new source column goes in the star schema.
 - Which rule you use when two source rows disagree about the same student, course or receipt line.
 - Every change you made to the given tables.
+
+## ADR-002: Keep the Session 2 loaders in PostgreSQL
+
+Use plain SQL with `psql` includes. Reuse the date/code cleaner for staged
+watermark batches, individual log events, and the re-extract; preserve the
+Session 1 snapshot. For table extracts, collapse exact copies and use the
+newest `updated_at` for a receipt line. For the vendor log, order by numeric
+LSN; identical re-deliveries are ignored, and a conflicting payload for the
+same LSN aborts rather than selecting a version arbitrarily.
+
+## ADR-003: A vendor delete removes the fact and leaves a tombstone
+
+Delete the receipt line in the same transaction as its log ledger and
+checkpoint. Keep the key and void LSN in `audit.sales_voids`. Neither a later
+snapshot nor the fill-only March 17 re-extract can resurrect it. A later
+explicit log insert is the only event that can reopen it. A clean replay starts
+in a new database and applies the entire source sequence including deletes.
+
+## ADR-004: Store order channel on the receipt line
+
+`order_channel` describes how a sale was placed, not the customer, branch, or
+product. It is a nullable low-cardinality attribute on `mart.fct_sales` at the
+existing grain; there is no new dimension or surrogate key. The loader
+prepares the nullable fact column, then file 05 stages the raw source attribute
+in `stg.stg_sales_channel_delta` and fills only supplied values. Legacy lines
+remain `NULL` rather than guessing `COUNTER`. Late rows still use the product
+price interval covering `sold_at`, regardless of their arrival timestamp.

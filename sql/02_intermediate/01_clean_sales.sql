@@ -9,6 +9,12 @@
 
 \set ON_ERROR_STOP on
 
+-- CDC callers supply a staged batch relation and own the transaction. In that
+-- mode return only the temporary candidates; do not replace Session 1 outputs.
+\if :{?sales_batch_input}
+    \set sales_input :sales_batch_input
+\else
+    \set sales_input stg.stg_sales
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS int.int_sales (
@@ -48,13 +54,24 @@ DELETE FROM rej.rejected_rows
 WHERE source_table = 'src.sales';
 DELETE FROM audit.cleaning_rule_stats
 WHERE rule_name LIKE 'sales:%';
+\endif
 
+\if :{?sales_event_partition}
+    \set event_partition :sales_event_partition
+\else
+    \set event_partition 'NULL::bigint'
+\endif
+\if :{?sales_products_input}
+    \set products_input :sales_products_input
+\else
+    \set products_input stg.stg_products
+\endif
 CREATE TEMP TABLE session1_sales_candidates
 ON COMMIT DROP
 AS
 WITH exact_deduplicated AS (
     SELECT DISTINCT *
-    FROM stg.stg_sales
+    FROM :sales_input
 ),
 normalized_keys AS (
     SELECT
@@ -71,7 +88,7 @@ ranked AS (
     SELECT
         d.*,
         row_number() OVER (
-            PARTITION BY
+            PARTITION BY :event_partition,
                 CASE
                     WHEN d.key_receipt IS NOT NULL
                      AND d.key_receipt <> ''
@@ -259,7 +276,7 @@ SELECT
              AND clean_product <> ''
              AND NOT EXISTS (
                  SELECT 1
-                 FROM stg.stg_products p
+                 FROM :products_input p
                  WHERE upper(btrim(p.product_code)) = clean_product
              )
             THEN 'product_code is not valid'
@@ -305,7 +322,13 @@ SELECT
         END
     ) AS reject_reason
 FROM typed;
+\unset sales_input
+\unset event_partition
+\unset products_input
 
+\if :{?sales_batch_input}
+    -- The calling CDC script consumes the candidates before its own COMMIT.
+\else
 INSERT INTO rej.rejected_rows (
     source_table,
     source_row_key,
@@ -432,6 +455,7 @@ FROM session1_sales_candidates
 WHERE reject_reason <> '';
 
 COMMIT;
+\endif
 
 
 -- Verification queries (run separately after this file succeeds):

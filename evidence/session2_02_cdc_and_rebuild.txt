@@ -1,0 +1,542 @@
+Checklist 2.2–2.7: change-log CDC, SCD2, schema drift, late rows, backfill and rebuild.
+Captured on PostgreSQL 16.15 from the Session 2 working tree after merged Session 1 (69820a0). Commands: docs/08_session2_run_order.md.
+
+=== File 03: a line that will be deleted, before the log ===
+       receipt_no       | line_no | line_amount
+------------------------+---------+-------------
+ CNT-CARP-20260506-0005 |       1 |       65.00
+(1 row)
+
+SET
+BEGIN
+DROP TABLE
+CREATE TABLE
+COPY 224
+COMMIT
+BEGIN
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+CREATE TABLE
+INSERT 0 1
+CREATE TABLE
+CREATE TABLE
+DO
+SELECT 224
+DO
+SELECT 220
+SELECT 217
+SELECT 217
+DO
+COMMIT
+ batch_id | lsn_before | lsn_after | rows_read | duplicate_deliveries | inserted | updated | deleted | facts_before | facts_after | pesos_before | pesos_after | delta_pesos
+----------+------------+-----------+-----------+----------------------+----------+---------+---------+--------------+-------------+--------------+-------------+-------------
+        1 |          0 |  48222510 |       224 |                    4 |      210 |       7 |       3 |         8968 |        9175 |   1524056.10 |  1548217.10 |    24161.00
+(1 row)
+
+=== Deleted rows excluded; newest update on a repeatedly changed line ===
+       receipt_no       | line_no | void_lsn | absent_from_fact
+------------------------+---------+----------+------------------
+ CNT-CARP-20260514-0004 |       1 | 48222421 | t
+ CNT-TYK-20260513-0002  |       1 | 48222451 | t
+ CNT-CARP-20260506-0005 |       1 | 48222510 | t
+(3 rows)
+
+       receipt_no       | line_no | quantity | line_amount
+------------------------+---------+----------+-------------
+ BKS-QPAV-20260509-0003 |       1 |        6 |      720.00
+(1 row)
+
+=== Replay loader only: no new LSNs ===
+BEGIN
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+CREATE TABLE
+INSERT 0 0
+CREATE TABLE
+CREATE TABLE
+DO
+SELECT 224
+DO
+SELECT 0
+SELECT 0
+SELECT 0
+DO
+COMMIT
+ batch_id | lsn_before | lsn_after | rows_read | duplicate_deliveries | inserted | updated | deleted | facts_before | facts_after | pesos_before | pesos_after | delta_pesos
+----------+------------+-----------+-----------+----------------------+----------+---------+---------+--------------+-------------+--------------+-------------+-------------
+        2 |   48222510 |  48222510 |         0 |                    0 |        0 |       0 |       0 |         9175 |        9175 |   1548217.10 |  1548217.10 |           0
+(1 row)
+
+=== File 04: product history, then new sales ===
+SET
+BEGIN
+DO
+UPDATE 1
+UPDATE 1
+UPDATE 1
+COPY 2
+COPY 69
+COMMIT
+BEGIN
+LOCK TABLE
+LOCK TABLE
+DO
+CREATE TABLE
+TRUNCATE TABLE
+INSERT 0 43
+SELECT 5
+DO
+UPDATE 3
+INSERT 0 5
+UPDATE 0
+DO
+ product_code | old_price | incoming_price |    effective_at     |    action
+--------------+-----------+----------------+---------------------+---------------
+ BK-0003      |    350.00 |         380.00 | 2026-05-15 06:00:00 | price version
+ BK-0021      |           |         320.00 | 2026-05-15 06:00:00 | new
+ CN-0001      |     85.00 |          95.00 | 2026-05-15 06:00:00 | price version
+ CN-0012      |     20.00 |          25.00 | 2026-05-15 06:00:00 | price version
+ CN-0021      |           |         110.00 | 2026-05-15 06:00:00 | new
+(5 rows)
+
+COMMIT
+BEGIN
+CREATE TABLE
+CREATE TABLE
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+ALTER TABLE
+DO
+INSERT 0 0
+SELECT 1
+SELECT 69
+SELECT 69
+UPDATE 0
+SELECT 69
+DO
+SELECT 69
+SELECT 1
+INSERT 0 0
+UPDATE 1
+COMMIT
+ batch_id |            ran_at             |  watermark_before   |   watermark_after   | rows_read | inserted_rows | updated_rows | rejected_rows | exact_duplicates | older_versions | facts_before | facts_after | pesos_before | pesos_after | inserted_pesos | correction_delta_pesos
+----------+-------------------------------+---------------------+---------------------+-----------+---------------+--------------+---------------+------------------+----------------+--------------+-------------+--------------+-------------+----------------+------------------------
+        3 | 2026-12-08 19:33:43.690103+00 | 2026-05-07 17:55:31 | 2026-05-16 17:40:59 |        69 |            69 |            0 |             0 |                0 |              0 |         9175 |        9244 |   1548217.10 |  1559410.10 |       11193.00 |                      0
+(1 row)
+
+DROP TABLE
+ product_code | product_key | unit_price |     valid_from      |      valid_to       | is_current
+--------------+-------------+------------+---------------------+---------------------+------------
+ BK-0003      |           3 |     350.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ BK-0003      |          41 |     380.00 | 2026-05-15 06:00:00 | 9999-12-31 00:00:00 | t
+ CN-0001      |          21 |      85.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CN-0001      |          43 |      95.00 | 2026-05-15 06:00:00 | 9999-12-31 00:00:00 | t
+ CN-0012      |          32 |      20.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CN-0012      |          44 |      25.00 | 2026-05-15 06:00:00 | 9999-12-31 00:00:00 | t
+(6 rows)
+
+ product_key | unit_price | fact_lines |     first_sale      |      last_sale
+-------------+------------+------------+---------------------+---------------------
+          21 |      85.00 |        471 | 2025-08-04 11:59:31 | 2026-05-14 16:50:24
+          43 |      95.00 |          4 | 2026-05-15 13:10:36 | 2026-05-16 17:29:19
+(2 rows)
+
+=== File 05: detect new column and prove late sales use old prices ===
+SET
+BEGIN
+ALTER TABLE
+COPY 101
+COMMIT
+BEGIN
+LOCK TABLE
+DO
+       drift       |  column_name  | data_type
+-------------------+---------------+-----------
+ new source column | order_channel | text
+(1 row)
+
+CREATE TABLE
+TRUNCATE TABLE
+INSERT 0 101
+ order_channel | staged_rows
+---------------+-------------
+ COUNTER       |          85
+ PREORDER_APP  |          16
+(2 rows)
+
+COMMIT
+BEGIN
+CREATE TABLE
+CREATE TABLE
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+ALTER TABLE
+DO
+INSERT 0 0
+SELECT 1
+SELECT 101
+SELECT 101
+UPDATE 0
+SELECT 101
+DO
+SELECT 101
+SELECT 1
+INSERT 0 0
+UPDATE 1
+COMMIT
+ batch_id |            ran_at             |  watermark_before   |   watermark_after   | rows_read | inserted_rows | updated_rows | rejected_rows | exact_duplicates | older_versions | facts_before | facts_after | pesos_before | pesos_after | inserted_pesos | correction_delta_pesos
+----------+-------------------------------+---------------------+---------------------+-----------+---------------+--------------+---------------+------------------+----------------+--------------+-------------+--------------+-------------+----------------+------------------------
+        4 | 2026-12-08 19:33:43.931891+00 | 2026-05-16 17:40:59 | 2026-05-19 17:55:34 |       101 |           101 |            0 |             0 |                0 |              0 |         9244 |        9345 |   1559410.10 |  1573327.10 |       13917.00 |                      0
+(1 row)
+
+DROP TABLE
+      receipt_no       |       sold_at       |  source_updated_at  | order_channel | product_code | as_of_price | sale_unit_price |     valid_from      |      valid_to       | is_current
+-----------------------+---------------------+---------------------+---------------+--------------+-------------+-----------------+---------------------+---------------------+------------
+ CNT-TYK-20260513-9001 | 2026-05-13 12:20:11 | 2026-05-18 08:05:30 | COUNTER       | CN-0001      |       85.00 |           85.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CNT-TYK-20260514-9002 | 2026-05-14 12:21:11 | 2026-05-18 08:05:31 | COUNTER       | CN-0012      |       20.00 |           20.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+(2 rows)
+
+ facts_without_source_channel | facts_with_channel
+------------------------------+--------------------
+                         9244 |                101
+(1 row)
+
+ table_schema |       table_name        |  column_name  | data_type
+--------------+-------------------------+---------------+-----------
+ mart         | fct_sales               | order_channel | text
+ src          | sales                   | order_channel | text
+ stg          | stg_sales_channel_delta | order_channel | text
+(3 rows)
+
+=== File 06: backfill target day, then replay the loader ===
+SET
+BEGIN
+DROP TABLE
+CREATE TABLE
+COPY 41
+COMMIT
+BEGIN
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+DO
+CREATE TABLE
+TRUNCATE TABLE
+INSERT 0 41
+SELECT 41
+SELECT 223
+SELECT 41
+DO
+SELECT 14
+SELECT 223
+SELECT 0
+DO
+CREATE TABLE
+ batch_id | rows_read | earlier_copies | existing_rows | voided_rows | inserted_rows | lines_before | lines_after | pesos_before | pesos_after | inserted_pesos | other_days_changed
+----------+-----------+----------------+---------------+-------------+---------------+--------------+-------------+--------------+-------------+----------------+--------------------
+        1 |        41 |              0 |            27 |           0 |            14 |           27 |          41 |      6139.00 |     6895.00 |         756.00 |                  0
+(1 row)
+
+INSERT 0 1
+COMMIT
+BEGIN
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+DO
+CREATE TABLE
+TRUNCATE TABLE
+INSERT 0 41
+SELECT 41
+SELECT 223
+SELECT 41
+DO
+SELECT 0
+SELECT 223
+SELECT 0
+DO
+CREATE TABLE
+ batch_id | rows_read | earlier_copies | existing_rows | voided_rows | inserted_rows | lines_before | lines_after | pesos_before | pesos_after | inserted_pesos | other_days_changed
+----------+-----------+----------------+---------------+-------------+---------------+--------------+-------------+--------------+-------------+----------------+--------------------
+        2 |        41 |              0 |            41 |           0 |             0 |           41 |          41 |      6895.00 |     6895.00 |              0 |                  0
+(1 row)
+
+INSERT 0 1
+COMMIT
+CREATE VIEW
+CREATE VIEW
+DO
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+Pager usage is off.
+BEGIN
+
+Second clean database (final verification):
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+
+Same-database loader replay (no source files):
+Pager usage is off.
+=== Before replaying loaders only ===
+DO
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+BEGIN
+LOCK TABLE
+LOCK TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/_sales_voids.sql:8: NOTICE:  relation "sales_voids" already exists, skipping
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:11: NOTICE:  relation "sales_log_checkpoint" already exists, skipping
+CREATE TABLE
+INSERT 0 0
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:16: NOTICE:  relation "sales_log_events" already exists, skipping
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:28: NOTICE:  relation "sales_log_batches" already exists, skipping
+DO
+SELECT 224
+DO
+SELECT 0
+SELECT 0
+SELECT 0
+DO
+COMMIT
+ batch_id | lsn_before | lsn_after | rows_read | duplicate_deliveries | inserted | updated | deleted | facts_before | facts_after | pesos_before | pesos_after | delta_pesos
+----------+------------+-----------+-----------+----------------------+----------+---------+---------+--------------+-------------+--------------+-------------+-------------
+        4 |   48222510 |  48222510 |         0 |                    0 |        0 |       0 |       0 |         9359 |        9359 |   1574083.10 |  1574083.10 |           0
+(1 row)
+
+BEGIN
+LOCK TABLE
+LOCK TABLE
+DO
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/03_scd2_product_price.sql:13: NOTICE:  relation "stg_product_cdc" already exists, skipping
+TRUNCATE TABLE
+INSERT 0 43
+SELECT 5
+DO
+UPDATE 0
+INSERT 0 0
+UPDATE 0
+DO
+ product_code | old_price | incoming_price |    effective_at     |     action
+--------------+-----------+----------------+---------------------+----------------
+ BK-0003      |    380.00 |         380.00 | 2026-05-15 06:00:00 | no new version
+ BK-0021      |    320.00 |         320.00 | 2026-05-15 06:00:00 | no new version
+ CN-0001      |     95.00 |          95.00 | 2026-05-15 06:00:00 | no new version
+ CN-0012      |     25.00 |          25.00 | 2026-05-15 06:00:00 | no new version
+ CN-0021      |    110.00 |         110.00 | 2026-05-15 06:00:00 | no new version
+(5 rows)
+
+COMMIT
+BEGIN
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:33: NOTICE:  relation "watermark_sales_batches" already exists, skipping
+CREATE TABLE
+LOCK TABLE
+LOCK TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:40: NOTICE:  relation "watermark_sales" already exists, skipping
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/_sales_voids.sql:8: NOTICE:  relation "sales_voids" already exists, skipping
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:48: NOTICE:  column "order_channel" of relation "fct_sales" already exists, skipping
+ALTER TABLE
+DO
+INSERT 0 0
+SELECT 1
+SELECT 0
+SELECT 0
+UPDATE 0
+SELECT 0
+DO
+SELECT 0
+SELECT 1
+INSERT 0 0
+UPDATE 0
+COMMIT
+ batch_id |            ran_at             |  watermark_before   |   watermark_after   | rows_read | inserted_rows | updated_rows | rejected_rows | exact_duplicates | older_versions | facts_before | facts_after | pesos_before | pesos_after | inserted_pesos | correction_delta_pesos
+----------+-------------------------------+---------------------+---------------------+-----------+---------------+--------------+---------------+------------------+----------------+--------------+-------------+--------------+-------------+----------------+------------------------
+        7 | 2026-12-08 19:36:09.678328+00 | 2026-05-19 17:55:34 | 2026-05-19 17:55:34 |         0 |             0 |            0 |             0 |                0 |              0 |         9359 |        9359 |   1574083.10 |  1574083.10 |              0 |                      0
+(1 row)
+
+DROP TABLE
+BEGIN
+LOCK TABLE
+DO
+       drift       |  column_name  | data_type
+-------------------+---------------+-----------
+ new source column | order_channel | text
+(1 row)
+
+psql:/tmp/campus-s2-full/sql/05_cdc/04_late_data_and_new_column.sql:30: NOTICE:  relation "stg_sales_channel_delta" already exists, skipping
+CREATE TABLE
+TRUNCATE TABLE
+INSERT 0 101
+ order_channel | staged_rows
+---------------+-------------
+ COUNTER       |          85
+ PREORDER_APP  |          16
+(2 rows)
+
+COMMIT
+BEGIN
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:33: NOTICE:  relation "watermark_sales_batches" already exists, skipping
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:40: NOTICE:  relation "watermark_sales" already exists, skipping
+CREATE TABLE
+CREATE TABLE
+LOCK TABLE
+LOCK TABLE
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/_sales_voids.sql:8: NOTICE:  relation "sales_voids" already exists, skipping
+ALTER TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:48: NOTICE:  column "order_channel" of relation "fct_sales" already exists, skipping
+DO
+INSERT 0 0
+SELECT 1
+SELECT 0
+SELECT 0
+UPDATE 0
+SELECT 0
+DO
+SELECT 0
+SELECT 1
+INSERT 0 0
+UPDATE 0
+COMMIT
+ batch_id |            ran_at             |  watermark_before   |   watermark_after   | rows_read | inserted_rows | updated_rows | rejected_rows | exact_duplicates | older_versions | facts_before | facts_after | pesos_before | pesos_after | inserted_pesos | correction_delta_pesos
+----------+-------------------------------+---------------------+---------------------+-----------+---------------+--------------+---------------+------------------+----------------+--------------+-------------+--------------+-------------+----------------+------------------------
+        8 | 2026-12-08 19:36:09.772458+00 | 2026-05-19 17:55:34 | 2026-05-19 17:55:34 |         0 |             0 |            0 |             0 |                0 |              0 |         9359 |        9359 |   1574083.10 |  1574083.10 |              0 |                      0
+(1 row)
+
+DROP TABLE
+       receipt_no       |       sold_at       |  source_updated_at  | order_channel | product_code | as_of_price | sale_unit_price |     valid_from      |      valid_to       | is_current
+------------------------+---------------------+---------------------+---------------+--------------+-------------+-----------------+---------------------+---------------------+------------
+ CNT-CARP-20260317-0001 | 2026-03-17 07:57:05 | 2026-05-20 07:45:00 |               | CN-0014      |       40.00 |           40.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0002 | 2026-03-17 15:52:11 | 2026-05-20 07:45:00 |               | CN-0012      |       20.00 |           20.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CNT-CARP-20260317-0002 | 2026-03-17 15:52:11 | 2026-05-20 07:45:00 |               | CN-0011      |       30.00 |           30.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0003 | 2026-03-17 09:44:15 | 2026-05-20 07:45:00 |               | CN-0013      |       35.00 |           35.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0003 | 2026-03-17 09:44:15 | 2026-05-20 07:45:00 |               | CN-0003      |       85.00 |           85.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0004 | 2026-03-17 15:18:18 | 2026-05-20 07:45:00 |               | CN-0016      |       38.00 |           38.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0004 | 2026-03-17 15:18:18 | 2026-05-20 07:45:00 |               | CN-0012      |       20.00 |           20.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CNT-CARP-20260317-0005 | 2026-03-17 11:30:12 | 2026-05-20 07:45:00 |               | CN-0018      |       45.00 |           45.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0006 | 2026-03-17 08:30:05 | 2026-05-20 07:45:00 |               | CN-0003      |       85.00 |           85.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0007 | 2026-03-17 11:41:52 | 2026-05-20 07:45:00 |               | CN-0001      |       85.00 |           85.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CNT-CARP-20260317-0007 | 2026-03-17 11:41:52 | 2026-05-20 07:45:00 |               | CN-0003      |       85.00 |           85.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0008 | 2026-03-17 17:51:22 | 2026-05-20 07:45:00 |               | CN-0012      |       20.00 |           20.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CNT-CARP-20260317-0008 | 2026-03-17 17:51:22 | 2026-05-20 07:45:00 |               | CN-0008      |       20.00 |           20.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-CARP-20260317-0009 | 2026-03-17 16:47:09 | 2026-05-20 07:45:00 |               | CN-0002      |       90.00 |           90.00 | 2025-07-28 08:00:00 | 9999-12-31 00:00:00 | t
+ CNT-TYK-20260513-9001  | 2026-05-13 12:20:11 | 2026-05-18 08:05:30 | COUNTER       | CN-0001      |       85.00 |           85.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+ CNT-TYK-20260514-9002  | 2026-05-14 12:21:11 | 2026-05-18 08:05:31 | COUNTER       | CN-0012      |       20.00 |           20.00 | 2025-07-28 08:00:00 | 2026-05-15 06:00:00 | f
+(16 rows)
+
+ facts_without_source_channel | facts_with_channel
+------------------------------+--------------------
+                         9258 |                101
+(1 row)
+
+BEGIN
+LOCK TABLE
+LOCK TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/_sales_voids.sql:8: NOTICE:  relation "sales_voids" already exists, skipping
+CREATE TABLE
+DO
+psql:/tmp/campus-s2-full/sql/05_cdc/05_rerun_and_backfill.sql:15: NOTICE:  relation "stg_sales_reextract_20260317" already exists, skipping
+CREATE TABLE
+TRUNCATE TABLE
+INSERT 0 41
+SELECT 41
+SELECT 223
+SELECT 41
+DO
+SELECT 0
+SELECT 223
+SELECT 0
+DO
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/05_rerun_and_backfill.sql:95: NOTICE:  relation "sales_backfill_batches" already exists, skipping
+ batch_id | rows_read | earlier_copies | existing_rows | voided_rows | inserted_rows | lines_before | lines_after | pesos_before | pesos_after | inserted_pesos | other_days_changed
+----------+-----------+----------------+---------------+-------------+---------------+--------------+-------------+--------------+-------------+----------------+--------------------
+        4 |        41 |              0 |            41 |           0 |             0 |           41 |          41 |      6895.00 |     6895.00 |              0 |                  0
+(1 row)
+
+INSERT 0 1
+COMMIT
+=== After replaying loaders only ===
+DO
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+
+Negative tests in a disposable clone only: a new delivery of a previously voided snapshot row, then a conflicting payload for an already applied LSN. The expected error is intentional.
+INSERT 0 1
+BEGIN
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:33: NOTICE:  relation "watermark_sales_batches" already exists, skipping
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:40: NOTICE:  relation "watermark_sales" already exists, skipping
+CREATE TABLE
+LOCK TABLE
+LOCK TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/_sales_voids.sql:8: NOTICE:  relation "sales_voids" already exists, skipping
+CREATE TABLE
+ALTER TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/01_watermark_load.sql:48: NOTICE:  column "order_channel" of relation "fct_sales" already exists, skipping
+DO
+INSERT 0 0
+SELECT 1
+SELECT 1
+SELECT 1
+UPDATE 1
+SELECT 0
+DO
+SELECT 0
+SELECT 1
+INSERT 0 1
+UPDATE 1
+COMMIT
+ batch_id |            ran_at             |  watermark_before   |   watermark_after   | rows_read | inserted_rows | updated_rows | rejected_rows | exact_duplicates | older_versions | facts_before | facts_after | pesos_before | pesos_after | inserted_pesos | correction_delta_pesos
+----------+-------------------------------+---------------------+---------------------+-----------+---------------+--------------+---------------+------------------+----------------+--------------+-------------+--------------+-------------+----------------+------------------------
+        5 | 2026-12-08 19:34:18.069548+00 | 2026-05-19 17:55:34 | 2026-05-20 10:00:00 |         1 |             0 |            0 |             1 |                0 |              0 |         9359 |        9359 |   1574083.10 |  1574083.10 |              0 |                      0
+(1 row)
+
+DROP TABLE
+       receipt_no       | line_no | still_void |                reason
+------------------------+---------+------------+---------------------------------------
+ CNT-CARP-20260506-0005 |       1 | t          | receipt line was voided by change log
+(1 row)
+
+UPDATE 1
+BEGIN
+LOCK TABLE
+LOCK TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/_sales_voids.sql:8: NOTICE:  relation "sales_voids" already exists, skipping
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:11: NOTICE:  relation "sales_log_checkpoint" already exists, skipping
+CREATE TABLE
+INSERT 0 0
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:16: NOTICE:  relation "sales_log_events" already exists, skipping
+CREATE TABLE
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:28: NOTICE:  relation "sales_log_batches" already exists, skipping
+DO
+SELECT 224
+psql:/tmp/campus-s2-full/sql/05_cdc/02_change_log_load.sql:64: ERROR:  Conflicting or previously unapplied LSN at/below checkpoint
+CONTEXT:  PL/pgSQL function inline_code_block line 7 at RAISE
+ facts | last_lsn
+-------+----------
+  9359 | 48222510
+(1 row)

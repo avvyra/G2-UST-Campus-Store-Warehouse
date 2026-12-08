@@ -96,6 +96,11 @@ Data Architect also covers the Data Steward. Everyone must be able to explain ev
 
 ### Session 2: Change handling and analytics (35 points)
 
+Follow the [Session 2 run order](docs/08_session2_run_order.md) to build, rerun,
+and verify the full pipeline in fresh PostgreSQL 16 databases. The file 02
+watermark checkpoint can also be reproduced alone. See the
+[Session 2 evidence index](evidence/session2_00_evidence_index.md) for the outputs.
+
 | # | Task | Your code goes in | Lead |
 |---|---|---|---|
 | 1 | CDC load: with a watermark, then with a change log | `sql/05_cdc/01_…`, `02_…` | ETL Engineer |
@@ -104,7 +109,7 @@ Data Architect also covers the Data Steward. Everyone must be able to explain ev
 | 4 | Rerun and backfill: totals do not change | `sql/05_cdc/05_…` | ETL Engineer, Data Steward |
 | 5 | Layered model: staging, intermediate, mart | the folder layout of `sql/` | Data Architect |
 | 6 | Analytical SQL: ROLLUP or CUBE and window functions, with checked totals | `sql/06_analytics/` | Query Analyst |
-| 7 | One governed metric, "net sales", and a small dashboard | `sql/03_marts/04_…`, `dashboard/` | Query Analyst |
+| 7 | One governed metric, "net sales"; two queries read it and agree on the total (dashboard optional) | `sql/03_marts/04_…`, `dashboard/` if used | Query Analyst |
 
 The Performance Tuner shows `EXPLAIN (ANALYZE, BUFFERS)` for the fact load lookup (Session 1) and for
 one business question before and after an index or summary table (Session 2), read the way you read
