@@ -1,0 +1,1867 @@
+Session 1 regression tests
+Member name: Rob Aileron R. dela Rosa
+Commit tested (workspace HEAD; PR reference not provided): 53e61a5de230ccf3e6eb7ff9782332787b0e81c1
+Database used: campus_store (tested via disposable clone campus_store_s1)
+Capture date: 2026-12-09
+
+The baseline database and supplied source files were not modified. Both regression tests below ran in the disposable clone.
+
+REGRESSION 1: LINE 1 AND LINE 01 ARE ONE RECEIPT-LINE KEY
+
+Command: psql -X -h localhost -U postgres -d campus_store_s1 -w -v ON_ERROR_STOP=1 -a
+SQL and actual PostgreSQL output:
+WITH chosen AS (
+    SELECT s.*,
+        CASE WHEN pg_input_is_valid(btrim(s.updated_at), 'timestamp without time zone')
+             THEN btrim(s.updated_at)::timestamp END AS parsed_updated_at
+    FROM stg.stg_sales s
+    WHERE nullif(upper(btrim(s.receipt_no)), '') IS NOT NULL
+      AND pg_input_is_valid(btrim(s.line_no), 'integer')
+      AND btrim(s.line_no)::integer = 1
+      AND pg_input_is_valid(btrim(s.updated_at), 'timestamp without time zone')
+    ORDER BY upper(btrim(s.receipt_no)), parsed_updated_at DESC
+    LIMIT 1
+)
+INSERT INTO stg.stg_sales (
+    receipt_no, line_no, sold_at, branch_code, product_code, customer_id,
+    txn_type, quantity, unit_price, discount, line_total, payment_method, updated_at
+)
+SELECT receipt_no, '01', sold_at, branch_code, product_code, customer_id,
+       txn_type, quantity, unit_price, discount, line_total, payment_method,
+       to_char(parsed_updated_at + interval '1 second', 'YYYY-MM-DD HH24:MI:SS')
+FROM chosen
+RETURNING upper(btrim(receipt_no)) AS test_receipt, line_no AS inserted_line_no, updated_at AS inserted_updated_at;
+      test_receipt      | inserted_line_no | inserted_updated_at 
+------------------------+------------------+---------------------
+ BKS-MAIN-20250804-0001 | 01               | 2025-08-04 12:30:30
+(1 row)
+
+INSERT 0 1
+-- SESSION 1, task 2: Clean sales
+
+-- Rules:
+
+--   Trim and uppercase receipt, branch, product, customer, transaction, and payment codes.
+
+--   Parse valid timestamps; reject impossible or unrecognized dates.
+
+--   Treat a blank discount as zero.
+
+--   Remove exact duplicates; for conflicting receipt lines keep the newest updated_at.
+
+--   Reject invalid required values and retain each rejected raw row and reason.
+
+-- Evidence: your list of cleaning rules, and a count of rows fixed by each rule.
+
+
+
+\set ON_ERROR_STOP on
+
+
+
+BEGIN;
+
+BEGIN
+
+
+CREATE TABLE IF NOT EXISTS int.int_sales (
+
+    receipt_no text NOT NULL,
+
+    line_no integer NOT NULL,
+
+    sold_at timestamp NOT NULL,
+
+    branch_code text NOT NULL,
+
+    product_code text NOT NULL,
+
+    customer_id text,
+
+    txn_type text NOT NULL,
+
+    quantity integer NOT NULL,
+
+    unit_price numeric(10,2) NOT NULL,
+
+    discount_amount numeric(10,2) NOT NULL,
+
+    line_amount numeric(12,2) NOT NULL,
+
+    payment_method text,
+
+    source_updated_at timestamp NOT NULL,
+
+    PRIMARY KEY (receipt_no, line_no)
+
+);
+
+psql : psql:sql/02_intermediate/01_clean_sales.sql:29: NOTICE:  relation "int_sales" already exists, skipping
+At line:2 char:1
++ psql -X -h localhost -U postgres -d campus_store_s1 -w -v ON_ERROR_ST ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (psql:sql/02_int...xists, skipping:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+CREATE TABLE
+
+
+CREATE TABLE IF NOT EXISTS rej.rejected_rows (
+
+    reject_key bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    source_table text NOT NULL,
+
+    source_row_key text,
+
+    reason text NOT NULL,
+
+    raw_row jsonb,
+
+    rejected_at timestamptz NOT NULL DEFAULT now()
+
+);
+
+psql:sql/02_intermediate/01_clean_sales.sql:38: NOTICE:  relation "rejected_rows" already exists, skipping
+CREATE TABLE
+
+
+CREATE TABLE IF NOT EXISTS audit.cleaning_rule_stats (
+
+    rule_name text NOT NULL,
+
+    rows_touched bigint NOT NULL,
+
+    recorded_at timestamptz NOT NULL DEFAULT now()
+
+);
+
+psql:sql/02_intermediate/01_clean_sales.sql:44: NOTICE:  relation "cleaning_rule_stats" already exists, skipping
+CREATE TABLE
+
+
+DELETE FROM int.int_sales;
+
+DELETE 8649
+DELETE FROM rej.rejected_rows
+
+WHERE source_table = 'src.sales';
+
+DELETE 151
+DELETE FROM audit.cleaning_rule_stats
+
+WHERE rule_name LIKE 'sales:%';
+
+DELETE 6
+
+
+CREATE TEMP TABLE session1_sales_candidates
+
+ON COMMIT DROP
+
+AS
+
+WITH exact_deduplicated AS (
+
+    SELECT DISTINCT *
+
+    FROM stg.stg_sales
+
+),
+
+normalized_keys AS (
+
+    SELECT
+
+        d.*,
+
+        upper(btrim(d.receipt_no)) AS key_receipt,
+
+        CASE
+
+            WHEN pg_input_is_valid(btrim(d.line_no), 'integer')
+
+            THEN btrim(d.line_no)::integer
+
+            ELSE NULL
+
+        END AS key_line
+
+    FROM exact_deduplicated d
+
+),
+
+ranked AS (
+
+    SELECT
+
+        d.*,
+
+        row_number() OVER (
+
+            PARTITION BY
+
+                CASE
+
+                    WHEN d.key_receipt IS NOT NULL
+
+                     AND d.key_receipt <> ''
+
+                     AND d.key_line >= 1
+
+                    THEN d.key_receipt
+
+                END,
+
+                CASE
+
+                    WHEN d.key_receipt IS NOT NULL
+
+                     AND d.key_receipt <> ''
+
+                     AND d.key_line >= 1
+
+                    THEN d.key_line
+
+                END,
+
+                CASE
+
+                    WHEN d.key_receipt IS NULL
+
+                      OR d.key_receipt = ''
+
+                      OR d.key_line IS NULL
+
+                      OR d.key_line < 1
+
+                    THEN (
+
+                        to_jsonb(d)
+
+                        - 'key_receipt'
+
+                        - 'key_line'
+
+                    )::text
+
+                END
+
+            ORDER BY
+
+                CASE
+
+                    WHEN pg_input_is_valid(
+
+                        btrim(d.updated_at),
+
+                        'timestamp without time zone'
+
+                    )
+
+                    THEN btrim(d.updated_at)::timestamp
+
+                    ELSE NULL
+
+                END DESC NULLS LAST,
+
+                (
+
+                    to_jsonb(d)
+
+                    - 'key_receipt'
+
+                    - 'key_line'
+
+                )::text DESC
+
+        ) AS copy_rank
+
+    FROM normalized_keys d
+
+),
+
+latest AS (
+
+    SELECT *
+
+    FROM ranked
+
+    WHERE copy_rank = 1
+
+),
+
+tokens AS (
+
+    SELECT
+
+        l.*,
+
+        l.key_receipt AS clean_receipt,
+
+        l.key_line AS clean_line,
+
+        upper(btrim(l.branch_code)) AS clean_branch,
+
+        upper(btrim(l.product_code)) AS clean_product,
+
+        CASE
+
+            WHEN nullif(btrim(l.customer_id), '') IS NULL THEN NULL
+
+            ELSE upper(btrim(l.customer_id))
+
+        END AS clean_customer,
+
+        upper(btrim(l.txn_type)) AS clean_txn,
+
+        CASE
+
+            WHEN pg_input_is_valid(btrim(l.quantity), 'integer')
+
+            THEN btrim(l.quantity)::integer
+
+            ELSE NULL
+
+        END AS clean_quantity,
+
+        replace(
+
+            replace(
+
+                replace(upper(btrim(l.unit_price)), 'PHP', ''),
+
+                ',',
+
+                ''
+
+            ),
+
+            ' ',
+
+            ''
+
+        ) AS unit_price_token,
+
+        replace(
+
+            replace(
+
+                replace(upper(btrim(l.discount)), 'PHP', ''),
+
+                ',',
+
+                ''
+
+            ),
+
+            ' ',
+
+            ''
+
+        ) AS discount_token,
+
+        replace(
+
+            replace(
+
+                replace(upper(btrim(l.line_total)), 'PHP', ''),
+
+                ',',
+
+                ''
+
+            ),
+
+            ' ',
+
+            ''
+
+        ) AS line_total_token,
+
+        upper(nullif(btrim(l.payment_method), '')) AS clean_payment
+
+    FROM latest l
+
+),
+
+typed AS (
+
+    SELECT
+
+        t.*,
+
+        CASE
+
+            WHEN btrim(t.sold_at) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} '
+
+             AND pg_input_is_valid(
+
+                    btrim(t.sold_at),
+
+                    'timestamp without time zone'
+
+                 )
+
+            THEN btrim(t.sold_at)::timestamp
+
+            WHEN btrim(t.sold_at) ~
+
+                 '^[0-9]{1,2}-[A-Za-z]{3}-[0-9]{4} '
+
+             AND pg_input_is_valid(
+
+                    btrim(t.sold_at),
+
+                    'timestamp without time zone'
+
+                 )
+
+            THEN btrim(t.sold_at)::timestamp
+
+            ELSE NULL
+
+        END AS clean_sold_at,
+
+        CASE
+
+            WHEN pg_input_is_valid(t.unit_price_token, 'numeric')
+
+            THEN t.unit_price_token::numeric
+
+            ELSE NULL
+
+        END AS clean_unit_price,
+
+        CASE
+
+            WHEN nullif(btrim(t.discount), '') IS NULL THEN 0::numeric
+
+            WHEN pg_input_is_valid(t.discount_token, 'numeric')
+
+            THEN t.discount_token::numeric
+
+            ELSE NULL
+
+        END AS clean_discount,
+
+        CASE
+
+            WHEN pg_input_is_valid(t.line_total_token, 'numeric')
+
+            THEN t.line_total_token::numeric
+
+            ELSE NULL
+
+        END AS clean_line_total,
+
+        CASE
+
+            WHEN pg_input_is_valid(
+
+                btrim(t.updated_at),
+
+                'timestamp without time zone'
+
+            )
+
+            THEN btrim(t.updated_at)::timestamp
+
+            ELSE NULL
+
+        END AS clean_updated_at
+
+    FROM tokens t
+
+)
+
+SELECT
+
+    typed.*,
+
+    concat_ws(
+
+        '; ',
+
+        CASE
+
+            WHEN clean_receipt IS NULL OR clean_receipt = ''
+
+            THEN 'receipt_no is missing'
+
+        END,
+
+        CASE
+
+            WHEN clean_line IS NULL OR clean_line < 1
+
+            THEN 'line_no is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_sold_at IS NULL THEN 'sold_at is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_branch IS NULL OR clean_branch = ''
+
+            THEN 'branch_code is missing'
+
+        END,
+
+        CASE
+
+            WHEN clean_branch IS NOT NULL
+
+             AND clean_branch <> ''
+
+             AND NOT EXISTS (
+
+                 SELECT 1
+
+                 FROM stg.stg_branches b
+
+                 WHERE upper(btrim(b.branch_code)) = clean_branch
+
+             )
+
+            THEN 'branch_code is not valid'
+
+        END,
+
+        CASE
+
+            WHEN clean_product IS NULL OR clean_product = ''
+
+            THEN 'product_code is missing'
+
+        END,
+
+        CASE
+
+            WHEN clean_product IS NOT NULL
+
+             AND clean_product <> ''
+
+             AND NOT EXISTS (
+
+                 SELECT 1
+
+                 FROM stg.stg_products p
+
+                 WHERE upper(btrim(p.product_code)) = clean_product
+
+             )
+
+            THEN 'product_code is not valid'
+
+        END,
+
+        CASE
+
+            WHEN clean_txn IS NULL OR clean_txn NOT IN ('SALE', 'REFUND')
+
+            THEN 'txn_type is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_quantity IS NULL OR clean_quantity <= 0
+
+            THEN 'quantity is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_unit_price IS NULL OR clean_unit_price <= 0
+
+            THEN 'unit_price is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_discount IS NULL OR clean_discount < 0
+
+            THEN 'discount is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_line_total IS NULL OR clean_line_total <= 0
+
+            THEN 'line_total is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_quantity IS NOT NULL
+
+             AND clean_unit_price IS NOT NULL
+
+             AND clean_discount IS NOT NULL
+
+             AND clean_line_total IS NOT NULL
+
+             AND abs(
+
+                 clean_line_total
+
+                 - (clean_quantity * clean_unit_price - clean_discount)
+
+             ) > 0.01
+
+            THEN 'line_total does not match quantity, price, and discount'
+
+        END,
+
+        CASE
+
+            WHEN clean_updated_at IS NULL THEN 'updated_at is invalid'
+
+        END,
+
+        CASE
+
+            WHEN clean_payment IS NULL
+
+              OR clean_payment NOT IN ('CASH', 'GCASH', 'CARD')
+
+            THEN 'payment_method is invalid'
+
+        END
+
+    ) AS reject_reason
+
+FROM typed;
+
+SELECT 8800
+
+
+INSERT INTO rej.rejected_rows (
+
+    source_table,
+
+    source_row_key,
+
+    reason,
+
+    raw_row
+
+)
+
+SELECT
+
+    'src.sales',
+
+    concat(clean_receipt, '|', clean_line),
+
+    reject_reason,
+
+    jsonb_build_object(
+
+        'receipt_no', receipt_no,
+
+        'line_no', line_no,
+
+        'sold_at', sold_at,
+
+        'branch_code', branch_code,
+
+        'product_code', product_code,
+
+        'customer_id', customer_id,
+
+        'txn_type', txn_type,
+
+        'quantity', quantity,
+
+        'unit_price', unit_price,
+
+        'discount', discount,
+
+        'line_total', line_total,
+
+        'payment_method', payment_method,
+
+        'updated_at', updated_at
+
+    )
+
+FROM session1_sales_candidates
+
+WHERE reject_reason <> '';
+
+INSERT 0 151
+
+
+INSERT INTO int.int_sales (
+
+    receipt_no,
+
+    line_no,
+
+    sold_at,
+
+    branch_code,
+
+    product_code,
+
+    customer_id,
+
+    txn_type,
+
+    quantity,
+
+    unit_price,
+
+    discount_amount,
+
+    line_amount,
+
+    payment_method,
+
+    source_updated_at
+
+)
+
+SELECT
+
+    clean_receipt,
+
+    clean_line,
+
+    clean_sold_at,
+
+    clean_branch,
+
+    clean_product,
+
+    clean_customer,
+
+    clean_txn,
+
+    clean_quantity,
+
+    clean_unit_price::numeric(10,2),
+
+    clean_discount::numeric(10,2),
+
+    clean_line_total::numeric(12,2),
+
+    clean_payment,
+
+    clean_updated_at
+
+FROM session1_sales_candidates
+
+WHERE reject_reason = ''
+
+ON CONFLICT (receipt_no, line_no) DO UPDATE
+
+SET sold_at = EXCLUDED.sold_at,
+
+    branch_code = EXCLUDED.branch_code,
+
+    product_code = EXCLUDED.product_code,
+
+    customer_id = EXCLUDED.customer_id,
+
+    txn_type = EXCLUDED.txn_type,
+
+    quantity = EXCLUDED.quantity,
+
+    unit_price = EXCLUDED.unit_price,
+
+    discount_amount = EXCLUDED.discount_amount,
+
+    line_amount = EXCLUDED.line_amount,
+
+    payment_method = EXCLUDED.payment_method,
+
+    source_updated_at = EXCLUDED.source_updated_at;
+
+INSERT 0 8649
+
+
+INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
+
+SELECT
+
+    'sales:exact_duplicate_rows_removed',
+
+    (SELECT count(*) FROM stg.stg_sales)
+
+    - (SELECT count(*) FROM (SELECT DISTINCT * FROM stg.stg_sales) d);
+
+INSERT 0 1
+
+
+INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
+
+SELECT
+
+    'sales:conflicting_copy_rows_removed',
+
+    (SELECT count(*) FROM (SELECT DISTINCT * FROM stg.stg_sales) d)
+
+    - (SELECT count(*) FROM session1_sales_candidates);
+
+INSERT 0 1
+
+
+INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
+
+SELECT
+
+    'sales:code_or_case_normalized',
+
+    count(*) FILTER (
+
+        WHERE receipt_no IS DISTINCT FROM clean_receipt
+
+           OR branch_code IS DISTINCT FROM clean_branch
+
+           OR product_code IS DISTINCT FROM clean_product
+
+           OR txn_type IS DISTINCT FROM clean_txn
+
+           OR payment_method IS DISTINCT FROM clean_payment
+
+           OR (
+
+               nullif(btrim(customer_id), '') IS NOT NULL
+
+               AND customer_id IS DISTINCT FROM clean_customer
+
+           )
+
+    )
+
+FROM session1_sales_candidates;
+
+INSERT 0 1
+
+
+INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
+
+SELECT
+
+    'sales:dates_standardized',
+
+    count(*) FILTER (
+
+        WHERE clean_sold_at IS NOT NULL
+
+          AND btrim(sold_at) <>
+
+              to_char(clean_sold_at, 'YYYY-MM-DD HH24:MI:SS')
+
+    )
+
+FROM session1_sales_candidates;
+
+INSERT 0 1
+
+
+INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
+
+SELECT
+
+    'sales:blank_discounts_defaulted_to_zero',
+
+    count(*) FILTER (
+
+        WHERE nullif(btrim(discount), '') IS NULL
+
+    )
+
+FROM session1_sales_candidates;
+
+INSERT 0 1
+
+
+INSERT INTO audit.cleaning_rule_stats (rule_name, rows_touched)
+
+SELECT
+
+    'sales:rows_rejected',
+
+    count(*)
+
+FROM session1_sales_candidates
+
+WHERE reject_reason <> '';
+
+INSERT 0 1
+
+
+COMMIT;
+
+COMMIT
+
+
+
+
+-- Verification queries (run separately after this file succeeds):
+
+-- Checks how many sales rows were staged, cleaned, and rejected.
+
+-- Reviews the cleaning-rule counts and reject reasons to understand what
+
+-- the cleaning step changed or set aside.
+
+/*
+
+SELECT
+
+(SELECT count(*) FROM stg.stg_sales) AS staged_rows,
+
+(SELECT count(*) FROM int.int_sales) AS clean_rows,
+
+(SELECT count(*) FROM rej.rejected_rows
+
+WHERE source_table = 'src.sales') AS rejected_rows;
+
+
+
+SELECT rule_name, rows_touched
+
+FROM audit.cleaning_rule_stats
+
+ORDER BY rule_name;
+
+
+
+SELECT reason, count(*) AS rejected_rows
+
+FROM rej.rejected_rows
+
+WHERE source_table = 'src.sales'
+
+GROUP BY reason
+
+ORDER BY reason;
+
+*/
+\echo Regression 1 cleaned winner for BKS-MAIN-20250804-0001 (line '1' and '01' normalize to one key)
+Regression 1 cleaned winner for BKS-MAIN-20250804-0001 (line 1 and 01 normalize to one key)
+SELECT receipt_no, line_no, source_updated_at, line_amount
+FROM int.int_sales
+WHERE receipt_no = 'BKS-MAIN-20250804-0001' AND line_no = 1;
+       receipt_no       | line_no |  source_updated_at  | line_amount 
+------------------------+---------+---------------------+-------------
+ BKS-MAIN-20250804-0001 |       1 | 2025-08-04 12:30:30 |      480.00
+(1 row)
+
+-- SESSION 1, task 4: Audit totals
+
+/* This query compares the raw staged sales with cleaned sales and the warehouse fact.
+
+row counts are accounted for as:
+
+loaded rows + rejected winning rows + exact duplicate rows removed
+
++ older conflicting copies removed.
+
+Peso totals use parsed source line_total values. Duplicate and rejected amounts
+
+are shown separately so the difference from the loaded warehouse amount is visible.
+
+Run this query after each load. A successful reconciliation should show:
+
+row_reconciliation_pass = true
+
+cleaned_keys_missing_from_fact = 0
+
+fact_keys_absent_from_cleaned = 0
+
+source_peso_difference_unexplained = 0
+
+loaded_source_vs_intermediate_difference = 0
+
+intermediate_vs_fact_difference = 0
+
+unaccounted_winning_rows = 0
+
+if a source line_total cannot be parsed, it is counted separately and
+
+money_reconciliation_pass will be false until that amount is explained.
+
+*/ 
+
+WITH source_rows AS (
+
+    SELECT
+
+        s.*,
+
+        upper(btrim(s.receipt_no)) AS audit_receipt_no,
+
+        CASE
+
+            WHEN pg_input_is_valid(btrim(s.line_no), 'integer')
+
+            THEN btrim(s.line_no)::integer
+
+            ELSE NULL
+
+        END AS audit_line_integer,
+
+        CASE
+
+            WHEN pg_input_is_valid(
+
+                btrim(s.updated_at),
+
+                'timestamp without time zone'
+
+            )
+
+            THEN btrim(s.updated_at)::timestamp
+
+            ELSE NULL
+
+        END AS audit_updated_at,
+
+        replace(
+
+            replace(
+
+                replace(upper(btrim(s.line_total)), 'PHP', ''),
+
+                ',',
+
+                ''
+
+            ),
+
+            ' ',
+
+            ''
+
+        ) AS audit_line_total_token,
+
+        to_jsonb(s) AS audit_raw_row,
+
+        to_jsonb(s)::text AS audit_raw_sort_key
+
+    FROM stg.stg_sales s
+
+),
+
+parsed_source AS (
+
+    SELECT
+
+        source_rows.*,
+
+        CASE
+
+            WHEN pg_input_is_valid(audit_line_total_token, 'numeric')
+
+            THEN audit_line_total_token::numeric
+
+            ELSE NULL
+
+        END AS audit_line_total
+
+    FROM source_rows
+
+),
+
+exact_ranked AS (
+
+    SELECT
+
+        parsed_source.*,
+
+        row_number() OVER (
+
+            PARTITION BY audit_raw_row
+
+            ORDER BY audit_raw_sort_key
+
+        ) AS exact_copy_number
+
+    FROM parsed_source
+
+),
+
+version_ranked AS (
+
+    SELECT
+
+        exact_ranked.*,
+
+        row_number() OVER (
+
+            PARTITION BY
+
+                CASE
+
+                    WHEN audit_receipt_no IS NOT NULL
+
+                     AND audit_receipt_no <> ''
+
+                     AND audit_line_integer >= 1
+
+                    THEN audit_receipt_no
+
+                END,
+
+                CASE
+
+                    WHEN audit_receipt_no IS NOT NULL
+
+                     AND audit_receipt_no <> ''
+
+                     AND audit_line_integer >= 1
+
+                    THEN audit_line_integer
+
+                END,
+
+                CASE
+
+                    WHEN audit_receipt_no IS NULL
+
+                      OR audit_receipt_no = ''
+
+                      OR audit_line_integer IS NULL
+
+                      OR audit_line_integer < 1
+
+                    THEN audit_raw_sort_key
+
+                END
+
+            ORDER BY
+
+                audit_updated_at DESC NULLS LAST,
+
+                audit_raw_sort_key DESC
+
+        ) AS version_number
+
+    FROM exact_ranked
+
+    WHERE exact_copy_number = 1
+
+),
+
+exact_duplicate_totals AS (
+
+    SELECT
+
+        count(*) FILTER (
+
+            WHERE exact_copy_number > 1
+
+        ) AS exact_duplicate_rows,
+
+        coalesce(
+
+            sum(audit_line_total) FILTER (
+
+                WHERE exact_copy_number > 1
+
+            ),
+
+            0
+
+        ) AS exact_duplicate_pesos
+
+    FROM exact_ranked
+
+),
+
+conflicting_copy_totals AS (
+
+    SELECT
+
+        count(*) FILTER (
+
+            WHERE version_number > 1
+
+        ) AS conflicting_copy_rows,
+
+        coalesce(
+
+            sum(audit_line_total) FILTER (
+
+                WHERE version_number > 1
+
+            ),
+
+            0
+
+        ) AS conflicting_copy_pesos
+
+    FROM version_ranked
+
+),
+
+duplicate_totals AS (
+
+    SELECT
+
+        e.exact_duplicate_rows,
+
+        e.exact_duplicate_pesos,
+
+        c.conflicting_copy_rows,
+
+        c.conflicting_copy_pesos
+
+    FROM exact_duplicate_totals e
+
+    CROSS JOIN conflicting_copy_totals c
+
+),
+
+winner_rows AS (
+
+    SELECT
+
+        v.*,
+
+        CASE
+
+            WHEN i.receipt_no IS NOT NULL THEN 'loaded'
+
+            WHEN r.reject_key IS NOT NULL THEN 'rejected'
+
+            ELSE 'unaccounted'
+
+        END AS row_disposition
+
+    FROM version_ranked v
+
+    LEFT JOIN int.int_sales i
+
+        ON i.receipt_no = v.audit_receipt_no
+
+       AND i.line_no = v.audit_line_integer
+
+    LEFT JOIN rej.rejected_rows r
+
+        ON r.source_table = 'src.sales'
+
+       AND r.raw_row = v.audit_raw_row
+
+    WHERE v.version_number = 1
+
+),
+
+source_totals AS (
+
+    SELECT
+
+        count(*) AS source_rows,
+
+        count(*) FILTER (
+
+            WHERE audit_line_total IS NULL
+
+        ) AS unparseable_line_total_rows,
+
+        coalesce(sum(audit_line_total), 0) AS source_pesos
+
+    FROM parsed_source
+
+),
+
+winner_totals AS (
+
+    SELECT
+
+        count(*) FILTER (
+
+            WHERE row_disposition = 'loaded'
+
+        ) AS loaded_winner_rows,
+
+        count(*) FILTER (
+
+            WHERE row_disposition = 'rejected'
+
+        ) AS rejected_winner_rows,
+
+        count(*) FILTER (
+
+            WHERE row_disposition = 'unaccounted'
+
+        ) AS unaccounted_winning_rows,
+
+        coalesce(
+
+            sum(audit_line_total) FILTER (
+
+                WHERE row_disposition = 'loaded'
+
+            ),
+
+            0
+
+        ) AS loaded_source_winner_pesos,
+
+        coalesce(
+
+            sum(audit_line_total) FILTER (
+
+                WHERE row_disposition = 'rejected'
+
+            ),
+
+            0
+
+        ) AS rejected_winner_pesos
+
+    FROM winner_rows
+
+),
+
+reject_totals AS (
+
+    SELECT count(*) AS rejected_rows
+
+    FROM rej.rejected_rows
+
+    WHERE source_table = 'src.sales'
+
+),
+
+warehouse_totals AS (
+
+    SELECT
+
+        count(*) AS intermediate_rows,
+
+        coalesce(sum(line_amount), 0) AS intermediate_pesos
+
+    FROM int.int_sales
+
+),
+
+fact_totals AS (
+
+    SELECT
+
+        count(*) AS fact_rows,
+
+        coalesce(sum(line_amount), 0) AS fact_pesos
+
+    FROM mart.fct_sales
+
+),
+
+key_reconciliation AS (
+
+    SELECT
+
+        (
+
+            SELECT count(*)
+
+            FROM int.int_sales s
+
+            WHERE NOT EXISTS (
+
+                SELECT 1
+
+                FROM mart.fct_sales f
+
+                WHERE f.receipt_no = s.receipt_no
+
+                  AND f.line_no = s.line_no
+
+            )
+
+        ) AS cleaned_keys_missing_from_fact,
+
+        (
+
+            SELECT count(*)
+
+            FROM mart.fct_sales f
+
+            WHERE NOT EXISTS (
+
+                SELECT 1
+
+                FROM int.int_sales s
+
+                WHERE s.receipt_no = f.receipt_no
+
+                  AND s.line_no = f.line_no
+
+            )
+
+        ) AS fact_keys_absent_from_cleaned
+
+)
+
+SELECT
+
+    s.source_rows,
+
+    w.intermediate_rows AS loaded_intermediate_rows,
+
+    f.fact_rows,
+
+    r.rejected_rows,
+
+    d.exact_duplicate_rows,
+
+    d.conflicting_copy_rows,
+
+    (
+
+        s.source_rows =
+
+            w.intermediate_rows
+
+            + r.rejected_rows
+
+            + d.exact_duplicate_rows
+
+            + d.conflicting_copy_rows
+
+        AND wt.loaded_winner_rows = w.intermediate_rows
+
+        AND wt.rejected_winner_rows = r.rejected_rows
+
+        AND wt.unaccounted_winning_rows = 0
+
+        AND f.fact_rows = w.intermediate_rows
+
+        AND k.cleaned_keys_missing_from_fact = 0
+
+        AND k.fact_keys_absent_from_cleaned = 0
+
+    ) AS row_reconciliation_pass,
+
+    k.cleaned_keys_missing_from_fact,
+
+    k.fact_keys_absent_from_cleaned,
+
+
+
+    s.source_pesos,
+
+    d.exact_duplicate_pesos,
+
+    d.conflicting_copy_pesos,
+
+    wt.rejected_winner_pesos,
+
+    wt.loaded_source_winner_pesos,
+
+    s.source_pesos
+
+        - d.exact_duplicate_pesos
+
+        - d.conflicting_copy_pesos
+
+        - wt.rejected_winner_pesos
+
+        - wt.loaded_source_winner_pesos
+
+        AS source_peso_difference_unexplained,
+
+
+
+    wt.loaded_source_winner_pesos - w.intermediate_pesos
+
+        AS loaded_source_vs_intermediate_difference,
+
+    w.intermediate_pesos - f.fact_pesos
+
+        AS intermediate_vs_fact_difference,
+
+
+
+    wt.unaccounted_winning_rows,
+
+    s.unparseable_line_total_rows,
+
+    (
+
+        s.unparseable_line_total_rows = 0
+
+        AND s.source_pesos
+
+            - d.exact_duplicate_pesos
+
+            - d.conflicting_copy_pesos
+
+            - wt.rejected_winner_pesos
+
+            - wt.loaded_source_winner_pesos = 0
+
+        AND wt.loaded_source_winner_pesos - w.intermediate_pesos = 0
+
+        AND w.intermediate_pesos - f.fact_pesos = 0
+
+        AND wt.unaccounted_winning_rows = 0
+
+    ) AS money_reconciliation_pass
+
+FROM source_totals s
+
+CROSS JOIN duplicate_totals d
+
+CROSS JOIN winner_totals wt
+
+CROSS JOIN reject_totals r
+
+CROSS JOIN warehouse_totals w
+
+CROSS JOIN fact_totals f
+
+CROSS JOIN key_reconciliation k;
+
+ source_rows | loaded_intermediate_rows | fact_rows | rejected_rows | exact_duplicate_rows | conflicting_copy_rows | row_reconciliation_pass | cleaned_keys_missing_from_fact | fact_keys_absent_from_cleaned | source_pesos | exact_duplicate_pesos | conflicting_copy_pesos | rejected_winner_pesos | loaded_source_winner_pesos | source_peso_difference_unexplained | loaded_source_vs_intermediate_difference | intermediate_vs_fact_difference | unaccounted_winning_rows | unparseable_line_total_rows | money_reconciliation_pass 
+-------------+--------------------------+-----------+---------------+----------------------+-----------------------+-------------------------+--------------------------------+-------------------------------+--------------+-----------------------+------------------------+-----------------------+----------------------------+------------------------------------+------------------------------------------+---------------------------------+--------------------------+-----------------------------+---------------------------
+        8816 |                     8649 |      8649 |           151 |                   12 |                     4 | t                       |                              0 |                             0 |   1506260.60 |               1825.80 |                1445.00 |              23903.90 |                 1479085.90 |                               0.00 |                                     0.00 |                            0.00 |                        0 |                           0 | t
+(1 row)
+
+
+
+-- This reconciliation accounts for every source sale row and peso. It also
+
+-- checks fact row counts and both directions of receipt-line key coverage.
+
+-- The warehouse total is expected to differ from the raw source total by
+
+-- rejected rows and removed duplicates; the differences should be explained.
+
+BEGIN;
+BEGIN
+DELETE FROM mart.fct_sales
+WHERE (receipt_no, line_no) = (
+    SELECT receipt_no, line_no
+    FROM int.int_sales
+    ORDER BY receipt_no, line_no
+    LIMIT 1
+)
+RETURNING receipt_no, line_no;
+       receipt_no       | line_no 
+------------------------+---------
+ BKS-MAIN-20250804-0001 |       1
+(1 row)
+
+DELETE 1
+-- SESSION 1, task 4: Audit totals
+/* This query compares the raw staged sales with cleaned sales and the warehouse fact.
+row counts are accounted for as:
+loaded rows + rejected winning rows + exact duplicate rows removed
++ older conflicting copies removed.
+Peso totals use parsed source line_total values. Duplicate and rejected amounts
+are shown separately so the difference from the loaded warehouse amount is visible.
+Run this query after each load. A successful reconciliation should show:
+row_reconciliation_pass = true
+cleaned_keys_missing_from_fact = 0
+fact_keys_absent_from_cleaned = 0
+source_peso_difference_unexplained = 0
+loaded_source_vs_intermediate_difference = 0
+intermediate_vs_fact_difference = 0
+unaccounted_winning_rows = 0
+if a source line_total cannot be parsed, it is counted separately and
+money_reconciliation_pass will be false until that amount is explained.
+*/ 
+WITH source_rows AS (
+    SELECT
+        s.*,
+        upper(btrim(s.receipt_no)) AS audit_receipt_no,
+        CASE
+            WHEN pg_input_is_valid(btrim(s.line_no), 'integer')
+            THEN btrim(s.line_no)::integer
+            ELSE NULL
+        END AS audit_line_integer,
+        CASE
+            WHEN pg_input_is_valid(
+                btrim(s.updated_at),
+                'timestamp without time zone'
+            )
+            THEN btrim(s.updated_at)::timestamp
+            ELSE NULL
+        END AS audit_updated_at,
+        replace(
+            replace(
+                replace(upper(btrim(s.line_total)), 'PHP', ''),
+                ',',
+                ''
+            ),
+            ' ',
+            ''
+        ) AS audit_line_total_token,
+        to_jsonb(s) AS audit_raw_row,
+        to_jsonb(s)::text AS audit_raw_sort_key
+    FROM stg.stg_sales s
+),
+parsed_source AS (
+    SELECT
+        source_rows.*,
+        CASE
+            WHEN pg_input_is_valid(audit_line_total_token, 'numeric')
+            THEN audit_line_total_token::numeric
+            ELSE NULL
+        END AS audit_line_total
+    FROM source_rows
+),
+exact_ranked AS (
+    SELECT
+        parsed_source.*,
+        row_number() OVER (
+            PARTITION BY audit_raw_row
+            ORDER BY audit_raw_sort_key
+        ) AS exact_copy_number
+    FROM parsed_source
+),
+version_ranked AS (
+    SELECT
+        exact_ranked.*,
+        row_number() OVER (
+            PARTITION BY
+                CASE
+                    WHEN audit_receipt_no IS NOT NULL
+                     AND audit_receipt_no <> ''
+                     AND audit_line_integer >= 1
+                    THEN audit_receipt_no
+                END,
+                CASE
+                    WHEN audit_receipt_no IS NOT NULL
+                     AND audit_receipt_no <> ''
+                     AND audit_line_integer >= 1
+                    THEN audit_line_integer
+                END,
+                CASE
+                    WHEN audit_receipt_no IS NULL
+                      OR audit_receipt_no = ''
+                      OR audit_line_integer IS NULL
+                      OR audit_line_integer < 1
+                    THEN audit_raw_sort_key
+                END
+            ORDER BY
+                audit_updated_at DESC NULLS LAST,
+                audit_raw_sort_key DESC
+        ) AS version_number
+    FROM exact_ranked
+    WHERE exact_copy_number = 1
+),
+exact_duplicate_totals AS (
+    SELECT
+        count(*) FILTER (
+            WHERE exact_copy_number > 1
+        ) AS exact_duplicate_rows,
+        coalesce(
+            sum(audit_line_total) FILTER (
+                WHERE exact_copy_number > 1
+            ),
+            0
+        ) AS exact_duplicate_pesos
+    FROM exact_ranked
+),
+conflicting_copy_totals AS (
+    SELECT
+        count(*) FILTER (
+            WHERE version_number > 1
+        ) AS conflicting_copy_rows,
+        coalesce(
+            sum(audit_line_total) FILTER (
+                WHERE version_number > 1
+            ),
+            0
+        ) AS conflicting_copy_pesos
+    FROM version_ranked
+),
+duplicate_totals AS (
+    SELECT
+        e.exact_duplicate_rows,
+        e.exact_duplicate_pesos,
+        c.conflicting_copy_rows,
+        c.conflicting_copy_pesos
+    FROM exact_duplicate_totals e
+    CROSS JOIN conflicting_copy_totals c
+),
+winner_rows AS (
+    SELECT
+        v.*,
+        CASE
+            WHEN i.receipt_no IS NOT NULL THEN 'loaded'
+            WHEN r.reject_key IS NOT NULL THEN 'rejected'
+            ELSE 'unaccounted'
+        END AS row_disposition
+    FROM version_ranked v
+    LEFT JOIN int.int_sales i
+        ON i.receipt_no = v.audit_receipt_no
+       AND i.line_no = v.audit_line_integer
+    LEFT JOIN rej.rejected_rows r
+        ON r.source_table = 'src.sales'
+       AND r.raw_row = v.audit_raw_row
+    WHERE v.version_number = 1
+),
+source_totals AS (
+    SELECT
+        count(*) AS source_rows,
+        count(*) FILTER (
+            WHERE audit_line_total IS NULL
+        ) AS unparseable_line_total_rows,
+        coalesce(sum(audit_line_total), 0) AS source_pesos
+    FROM parsed_source
+),
+winner_totals AS (
+    SELECT
+        count(*) FILTER (
+            WHERE row_disposition = 'loaded'
+        ) AS loaded_winner_rows,
+        count(*) FILTER (
+            WHERE row_disposition = 'rejected'
+        ) AS rejected_winner_rows,
+        count(*) FILTER (
+            WHERE row_disposition = 'unaccounted'
+        ) AS unaccounted_winning_rows,
+        coalesce(
+            sum(audit_line_total) FILTER (
+                WHERE row_disposition = 'loaded'
+            ),
+            0
+        ) AS loaded_source_winner_pesos,
+        coalesce(
+            sum(audit_line_total) FILTER (
+                WHERE row_disposition = 'rejected'
+            ),
+            0
+        ) AS rejected_winner_pesos
+    FROM winner_rows
+),
+reject_totals AS (
+    SELECT count(*) AS rejected_rows
+    FROM rej.rejected_rows
+    WHERE source_table = 'src.sales'
+),
+warehouse_totals AS (
+    SELECT
+        count(*) AS intermediate_rows,
+        coalesce(sum(line_amount), 0) AS intermediate_pesos
+    FROM int.int_sales
+),
+fact_totals AS (
+    SELECT
+        count(*) AS fact_rows,
+        coalesce(sum(line_amount), 0) AS fact_pesos
+    FROM mart.fct_sales
+),
+key_reconciliation AS (
+    SELECT
+        (
+            SELECT count(*)
+            FROM int.int_sales s
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM mart.fct_sales f
+                WHERE f.receipt_no = s.receipt_no
+                  AND f.line_no = s.line_no
+            )
+        ) AS cleaned_keys_missing_from_fact,
+        (
+            SELECT count(*)
+            FROM mart.fct_sales f
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM int.int_sales s
+                WHERE s.receipt_no = f.receipt_no
+                  AND s.line_no = f.line_no
+            )
+        ) AS fact_keys_absent_from_cleaned
+)
+SELECT
+    s.source_rows,
+    w.intermediate_rows AS loaded_intermediate_rows,
+    f.fact_rows,
+    r.rejected_rows,
+    d.exact_duplicate_rows,
+    d.conflicting_copy_rows,
+    (
+        s.source_rows =
+            w.intermediate_rows
+            + r.rejected_rows
+            + d.exact_duplicate_rows
+            + d.conflicting_copy_rows
+        AND wt.loaded_winner_rows = w.intermediate_rows
+        AND wt.rejected_winner_rows = r.rejected_rows
+        AND wt.unaccounted_winning_rows = 0
+        AND f.fact_rows = w.intermediate_rows
+        AND k.cleaned_keys_missing_from_fact = 0
+        AND k.fact_keys_absent_from_cleaned = 0
+    ) AS row_reconciliation_pass,
+    k.cleaned_keys_missing_from_fact,
+    k.fact_keys_absent_from_cleaned,
+    s.source_pesos,
+    d.exact_duplicate_pesos,
+    d.conflicting_copy_pesos,
+    wt.rejected_winner_pesos,
+    wt.loaded_source_winner_pesos,
+    s.source_pesos
+        - d.exact_duplicate_pesos
+        - d.conflicting_copy_pesos
+        - wt.rejected_winner_pesos
+        - wt.loaded_source_winner_pesos
+        AS source_peso_difference_unexplained,
+    wt.loaded_source_winner_pesos - w.intermediate_pesos
+        AS loaded_source_vs_intermediate_difference,
+    w.intermediate_pesos - f.fact_pesos
+        AS intermediate_vs_fact_difference,
+    wt.unaccounted_winning_rows,
+    s.unparseable_line_total_rows,
+    (
+        s.unparseable_line_total_rows = 0
+        AND s.source_pesos
+            - d.exact_duplicate_pesos
+            - d.conflicting_copy_pesos
+            - wt.rejected_winner_pesos
+            - wt.loaded_source_winner_pesos = 0
+        AND wt.loaded_source_winner_pesos - w.intermediate_pesos = 0
+        AND w.intermediate_pesos - f.fact_pesos = 0
+        AND wt.unaccounted_winning_rows = 0
+    ) AS money_reconciliation_pass
+FROM source_totals s
+CROSS JOIN duplicate_totals d
+CROSS JOIN winner_totals wt
+CROSS JOIN reject_totals r
+CROSS JOIN warehouse_totals w
+CROSS JOIN fact_totals f
+CROSS JOIN key_reconciliation k;
+ source_rows | loaded_intermediate_rows | fact_rows | rejected_rows | exact_duplicate_rows | conflicting_copy_rows | row_reconciliation_pass | cleaned_keys_missing_from_fact | fact_keys_absent_from_cleaned | source_pesos | exact_duplicate_pesos | conflicting_copy_pesos | rejected_winner_pesos | loaded_source_winner_pesos | source_peso_difference_unexplained | loaded_source_vs_intermediate_difference | intermediate_vs_fact_difference | unaccounted_winning_rows | unparseable_line_total_rows | money_reconciliation_pass 
+-------------+--------------------------+-----------+---------------+----------------------+-----------------------+-------------------------+--------------------------------+-------------------------------+--------------+-----------------------+------------------------+-----------------------+----------------------------+------------------------------------+------------------------------------------+---------------------------------+--------------------------+-----------------------------+---------------------------
+        8816 |                     8649 |      8648 |           151 |                   12 |                     4 | f                       |                              1 |                             0 |   1506260.60 |               1825.80 |                1445.00 |              23903.90 |                 1479085.90 |                               0.00 |                                     0.00 |                          480.00 |                        0 |                           0 | f
+(1 row)
+
+-- This reconciliation accounts for every source sale row and peso. It also
+-- checks fact row counts and both directions of receipt-line key coverage.
+-- The warehouse total is expected to differ from the raw source total by
+-- rejected rows and removed duplicates; the differences should be explained.
+ROLLBACK;
+ROLLBACK
+SELECT count(*) AS fact_rows_after_rollback FROM mart.fct_sales;
+ fact_rows_after_rollback 
+--------------------------
+                     8649
+(1 row)
+
+ REGRESSION RESULTS AND INTERPRETATION
+
+ Regression 1: The inserted newer source copy uses line_no '01' for receipt BKS-MAIN-20250804-0001. After rerunning .\sql\02_intermediate\01_clean_sales.sql, int.int_sales contains exactly one line 1 for that receipt with source_updated_at 2025-08-04 12:30:30. The audit reports 8,816 staged rows, 8,649 cleaned/fact rows, 151 rejected rows, 12 exact duplicates, and 4 conflicting copies; row_reconciliation_pass and money_reconciliation_pass are true, with zero unexplained pesos.
+
+ Regression 2: The transaction deleted BKS-MAIN-20250804-0001 line 1. During the deletion, the audit reports fact_rows=8648, cleaned_keys_missing_from_fact=1, fact_keys_absent_from_cleaned=0, and row_reconciliation_pass=false. ROLLBACK restored fact_rows to 8649, confirming the test deletion did not persist.
+

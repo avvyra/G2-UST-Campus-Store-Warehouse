@@ -1,0 +1,179 @@
+Session 1 evidence 1.3, 1.4, 1.6: Dimensions, surrogate keys, shared dimensions
+Member name: Rob Aileron R. dela Rosa
+Commit tested (workspace HEAD; PR reference not provided): 53e61a5de230ccf3e6eb7ff9782332787b0e81c1
+Database used: campus_store (tested via disposable clone campus_store_s1)
+Capture date: 2026-12-09
+
+1.3 Dimension counts and required -1 rows
+Output:
+\echo 1.3 dimension row counts
+1.3 dimension row counts
+SELECT 'shared.dim_college' AS dimension_name, count(*) AS row_count FROM shared.dim_college
+UNION ALL SELECT 'shared.dim_program', count(*) FROM shared.dim_program
+UNION ALL SELECT 'shared.dim_student', count(*) FROM shared.dim_student
+UNION ALL SELECT 'shared.dim_term', count(*) FROM shared.dim_term
+UNION ALL SELECT 'shared.dim_date', count(*) FROM shared.dim_date
+UNION ALL SELECT 'mart.dim_branch', count(*) FROM mart.dim_branch
+UNION ALL SELECT 'mart.dim_product', count(*) FROM mart.dim_product
+UNION ALL SELECT 'mart.dim_customer', count(*) FROM mart.dim_customer
+ORDER BY dimension_name;
+   dimension_name   | row_count 
+--------------------+-----------
+ mart.dim_branch    |         4
+ mart.dim_customer  |        76
+ mart.dim_product   |        40
+ shared.dim_college |         5
+ shared.dim_date    |       365
+ shared.dim_program |        12
+ shared.dim_student |        66
+ shared.dim_term    |         4
+(8 rows)
+
+\echo 1.3 required customer unknown row
+1.3 required customer unknown row
+SELECT customer_key, customer_id, customer_type FROM mart.dim_customer WHERE customer_key = -1;
+ customer_key | customer_id | customer_type 
+--------------+-------------+---------------
+           -1 | UNKNOWN     | UNKNOWN
+(1 row)
+
+\echo 1.3 required no-term row
+1.3 required no-term row
+SELECT term_key, term_code, academic_year, term_name FROM shared.dim_term WHERE term_key = -1;
+ term_key | term_code | academic_year | term_name 
+----------+-----------+---------------+-----------
+       -1 | NO_TERM   | N/A           | No term
+(1 row)
+
+\echo 1.4 fact count and cleaned sales count
+1.4 fact count and cleaned sales count
+SELECT (SELECT count(*) FROM int.int_sales) AS clean_sales_rows, (SELECT count(*) FROM mart.fct_sales) AS fact_rows;
+ clean_sales_rows | fact_rows 
+------------------+-----------
+             8649 |      8649
+(1 row)
+
+\echo 1.4 rows with a missing or wrong fact lookup key (expected zero)
+1.4 rows with a missing or wrong fact lookup key (expected zero)
+SELECT count(*) AS missing_or_wrong_key_rows
+FROM mart.fct_sales f
+LEFT JOIN int.int_sales s ON s.receipt_no = f.receipt_no AND s.line_no = f.line_no
+LEFT JOIN shared.dim_date d ON d.date_key = f.date_key
+LEFT JOIN mart.dim_branch b ON b.branch_key = f.branch_key
+LEFT JOIN mart.dim_product p ON p.product_key = f.product_key
+LEFT JOIN mart.dim_customer c ON c.customer_id = s.customer_id
+WHERE s.receipt_no IS NULL
+   OR d.full_date IS DISTINCT FROM s.sold_at::date
+   OR f.term_key IS DISTINCT FROM d.term_key
+   OR b.branch_code IS DISTINCT FROM s.branch_code
+   OR p.product_code IS DISTINCT FROM s.product_code
+   OR s.sold_at < p.valid_from
+   OR s.sold_at >= p.valid_to
+   OR f.customer_key IS DISTINCT FROM coalesce(c.customer_key, -1);
+ missing_or_wrong_key_rows 
+---------------------------
+                         0
+(1 row)
+
+\echo 1.6 shared table counts
+1.6 shared table counts
+SELECT 'dim_college' AS table_name, count(*) AS row_count FROM shared.dim_college
+UNION ALL SELECT 'dim_program', count(*) FROM shared.dim_program
+UNION ALL SELECT 'dim_student', count(*) FROM shared.dim_student
+UNION ALL SELECT 'dim_term', count(*) FROM shared.dim_term
+ORDER BY table_name;
+ table_name  | row_count 
+-------------+-----------
+ dim_college |         5
+ dim_program |        12
+ dim_student |        66
+ dim_term    |         4
+(4 rows)
+
+\echo 1.6 college spellings from the enrollment source and their normalized college codes
+1.6 college spellings from the enrollment source and their normalized college codes
+WITH raw_colleges AS (
+    SELECT 'students' AS extract_name, college FROM stg.stg_enroll_students
+    UNION ALL
+    SELECT 'courses', college FROM stg.stg_enroll_courses
+), mapped AS (
+    SELECT extract_name, coalesce(nullif(btrim(college), ''), '<blank>') AS source_spelling,
+        CASE regexp_replace(upper(btrim(college)), '[^A-Z0-9]+', '', 'g')
+            WHEN 'CCS' THEN 'CCS'
+            WHEN 'COLLEGEOFCOMPUTERSTUDIES' THEN 'CCS'
+            WHEN 'COLLOFCOMPUTERSTUDIES' THEN 'CCS'
+            WHEN 'COE' THEN 'CoE'
+            WHEN 'COLLEGEOFENGINEERING' THEN 'CoE'
+            WHEN 'COLLOFENGINEERING' THEN 'CoE'
+            WHEN 'CBA' THEN 'CBA'
+            WHEN 'COLLEGEOFBUSINESSADMINISTRATION' THEN 'CBA'
+            WHEN 'COLLEGEOFBUSINESSADMIN' THEN 'CBA'
+            WHEN 'CAL' THEN 'CAL'
+            WHEN 'COLLEGEOFARTSLETTERS' THEN 'CAL'
+            WHEN 'COLLEGEOFARTSANDLETTERS' THEN 'CAL'
+            WHEN 'COLLOFARTSLETTERS' THEN 'CAL'
+            WHEN 'COS' THEN 'CoS'
+            WHEN 'COLLEGEOFSCIENCE' THEN 'CoS'
+            WHEN 'COLLOFSCIENCE' THEN 'CoS'
+            ELSE 'UNMAPPED'
+        END AS normalized_college_code
+    FROM raw_colleges
+)
+SELECT extract_name, source_spelling, normalized_college_code, count(*) AS source_rows
+FROM mapped
+GROUP BY extract_name, source_spelling, normalized_college_code
+ORDER BY extract_name, source_spelling;
+ extract_name |          source_spelling           | normalized_college_code | source_rows 
+--------------+------------------------------------+-------------------------+-------------
+ courses      | <blank>                            | UNMAPPED                |           1
+ courses      | CCS                                | CCS                     |           2
+ courses      | Coll. of Computer Studies          | CCS                     |           2
+ courses      | College of Arts and Letters        | CAL                     |           6
+ courses      | College of Business Administration | CBA                     |           6
+ courses      | College of Computer Studies        | CCS                     |           6
+ courses      | College of Engineering             | CoE                     |           6
+ courses      | College of Science                 | CoS                     |           4
+ students     | <blank>                            | UNMAPPED                |           3
+ students     | CAL                                | CAL                     |           1
+ students     | CBA                                | CBA                     |           1
+ students     | CCS                                | CCS                     |           4
+ students     | CoE                                | CoE                     |           1
+ students     | Coll. of Arts & Letters            | CAL                     |           1
+ students     | Coll. of Computer Studies          | CCS                     |           1
+ students     | Coll. of Engineering               | CoE                     |           4
+ students     | Coll. of Science                   | CoS                     |           1
+ students     | College of Arts & Letters          | CAL                     |           1
+ students     | College of Arts and Letters        | CAL                     |           3
+ students     | COLLEGE OF ARTS AND LETTERS        | CAL                     |           1
+ students     | College of Business Admin.         | CBA                     |           1
+ students     | college of business administration | CBA                     |           1
+ students     | College of Business Administration | CBA                     |          10
+ students     | college of computer studies        | CCS                     |           1
+ students     | College of Computer Studies        | CCS                     |          11
+ students     | COLLEGE OF COMPUTER STUDIES        | CCS                     |           2
+ students     | College of Engineering             | CoE                     |          13
+ students     | COLLEGE OF ENGINEERING             | CoE                     |           2
+ students     | college of science                 | CoS                     |           2
+ students     | College of Science                 | CoS                     |           6
+ students     | COLLEGE OF SCIENCE                 | CoS                     |           2
+(31 rows)
+
+\echo 1.6 customer-to-student join coverage
+1.6 customer-to-student join coverage
+SELECT
+    count(DISTINCT c.customer_id) AS registered_student_buyers,
+    count(DISTINCT c.customer_id) FILTER (WHERE s.student_key IS NOT NULL) AS buyers_found_in_shared_students,
+    count(DISTINCT c.customer_id) FILTER (WHERE s.student_key IS NULL) AS student_buyers_not_in_shared_students
+FROM mart.dim_customer c
+LEFT JOIN shared.dim_student s ON s.student_id = c.student_id AND s.is_current AND s.valid_to = DATE '9999-12-31'
+WHERE c.customer_type = 'STUDENT';
+ registered_student_buyers | buyers_found_in_shared_students | student_buyers_not_in_shared_students 
+---------------------------+---------------------------------+---------------------------------------
+                        57 |                              51 |                                     6
+(1 row)
+
+What these outputs prove:
+1.3 All eight dimensions have populated counts; both required unknown members exist at key -1.
+1.4 The fact table contains 8,649 rows, matching cleaned sales, and the independent date/term/branch/product/customer key check found zero incorrect or missing fact keys.
+1.6 The shared tables contain 5 colleges, 12 programs, 66 students, and 4 terms; the source spellings shown above map to the five standard college codes. Of 57 registered student buyers, 51 join to a shared student and 6 are not in the enrollment extract.
+
