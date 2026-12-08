@@ -9,6 +9,7 @@ if [[ $# -ne 2 ]]; then
 fi
 archive=$1
 target=$2
+require_plain_db_name "$target" 'restore target database name'
 if [[ ! -s $archive ]]; then
     echo "Missing or empty archive: $archive" >&2
     exit 2

@@ -8,6 +8,7 @@ if [[ $# -ne 2 ]]; then
 fi
 db=$1
 archive=$2
+require_plain_db_name "$db" 'backup source database name'
 require_pg16 pg_dump
 require_pg16 pg_restore
 if [[ -e $archive || -L $archive ]]; then

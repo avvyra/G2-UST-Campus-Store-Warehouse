@@ -20,8 +20,26 @@ modify the Session 1 or Session 2 baselines. The live demo (3.5) is not included
   single-database dumps do not include cluster-level roles. Bootstrapping the
   roles first, then restoring the archive, preserved the owner fingerprint and
   branch-manager restriction. No passwords or archive files are in Git.
-- The permission errors and the unconfirmed-DROP error in the transcripts are
-  intentional negative tests, not failed recovery steps.
+- [Restore guard and grants follow-up](session3_03_restore_guard_and_grants.txt):
+  connection-string inputs were refused before any database or archive was
+  created; the existing test database remained unchanged. A valid new target
+  restored the original 9,359 facts and ₱1,541,594.50 net sales. The transcript
+  lists the manager group's actual grants and confirms read-only access.
+- The permission errors, unconfirmed-DROP error, and restore guard refusals
+  in the transcripts are intentional negative tests, not failed recovery steps.
+
+## Add to the group's submission PDF
+
+Copy the following evidence into the Session 3 section of the combined PDF.
+Replace each name placeholder with the actual member who did the work; the
+role labels indicate the expected responsibility, not a claim of authorship.
+
+| Item | Member attribution to confirm | What to include |
+|---|---|---|
+| 3.1 | `[Name]` — Data Steward | Role and policy, the grants excerpt from the follow-up log, and owner vs. manager query results. |
+| 3.2 | `[Name]` — Data Steward | Rendered lineage diagram and the `line_total` → net sales trace. |
+| 3.3 | `[Name]` — Performance Tuner (with ETL Engineer) | Dump/restore commands and measured times, dropped objects, and matching totals after restoration. |
+| 3.4 | `[Name]` — ETL Engineer (with the group) | Export or insert the one-page runbook. |
 
 Reproduction: [README security commands](../README.md#session-3-governance-and-recovery-30-points)
 and [backup and restore commands](../sql/08_ops/backup_and_restore.md).

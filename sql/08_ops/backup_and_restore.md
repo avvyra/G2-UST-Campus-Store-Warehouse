@@ -3,7 +3,11 @@
 Run this only against a **new, disposable lab database**. Use PostgreSQL 16
 clients and a PostgreSQL 16 server. The scripts write a custom-format archive,
 check that `pg_restore` can read its catalog, and refuse to overwrite an
-existing archive or restore over an existing DB. Keep archives out of Git.
+existing archive or restore over an existing DB. Use a plain database name:
+1–63 lowercase letters, digits, or underscores, starting with a letter. Both
+wrappers reject URI/connection-string arguments before calling PostgreSQL so the
+created target and the connection target cannot be interpreted differently.
+Keep archives out of Git.
 
 ## Reproduce the drill in Git Bash
 

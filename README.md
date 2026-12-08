@@ -132,6 +132,7 @@ replace `campus_store_s2_full` with the database you built:
 ```powershell
 psql -X -h 127.0.0.1 -p 55432 -U postgres -d campus_store_s2_full -v ON_ERROR_STOP=1 -f .\sql\07_security\01_row_level_security.sql
 psql -X -h 127.0.0.1 -p 55432 -U postgres -d campus_store_s2_full -f .\sql\07_security\02_verify_branch_security.sql
+psql -X -h 127.0.0.1 -p 55432 -U postgres -d campus_store_s2_full -f .\sql\07_security\03_verify_grants.sql
 psql -X -h 127.0.0.1 -p 55432 -U campus_mgr_bks_main -d campus_store_s2_full -f .\sql\07_security\02_verify_branch_security.sql
 psql -X -h 127.0.0.1 -p 55432 -U campus_mgr_cnt_tyk -d campus_store_s2_full -f .\sql\07_security\02_verify_branch_security.sql
 ```

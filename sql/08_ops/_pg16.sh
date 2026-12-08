@@ -8,6 +8,17 @@ pg16() {
     fi
 }
 
+# libpq treats a database argument containing '=' or a URI as connection
+# settings, while createdb treats its new name literally. Accept only plain
+# identifiers so creating a database and connecting to it name the same target.
+require_plain_db_name() {
+    local name=$1 label=$2
+    if [[ ! $name =~ ^[a-z][a-z0-9_]{0,62}$ ]]; then
+        printf 'Invalid %s: use 1-63 lowercase letters, digits or underscores, beginning with a letter.\n' "$label" >&2
+        return 2
+    fi
+}
+
 require_pg16() {
     local v
     v=$(pg16 "$1" --version)
