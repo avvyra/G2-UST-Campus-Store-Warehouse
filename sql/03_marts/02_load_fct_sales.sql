@@ -156,9 +156,9 @@ SET date_key = EXCLUDED.date_key,
 COMMIT;
 
 -- Verification queries:
--- Compares the fact row count with the cleaned sales count and checked
--- that each sale points to the right date, branch, product, and customer.
--- Also shows the query plan for the surrogate-key lookups for review.
+-- Compares the fact row count with the cleaned sales count and checks that
+-- each sale points to the right date, branch, product, and customer. The plan
+-- query below uses the same lookup, including its LEFT JOIN LATERAL.
 /*
 SELECT
     (SELECT count(*) FROM int.int_sales) AS clean_sales_rows,
@@ -190,20 +190,37 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT
     s.receipt_no,
     s.line_no,
+    s.sold_at,
+    s.branch_code,
+    s.product_code,
+    s.customer_id,
+    s.txn_type,
+    s.quantity,
+    s.unit_price,
+    s.discount_amount,
+    s.line_amount,
+    s.payment_method,
+    s.source_updated_at,
     d.date_key,
     d.term_key,
     b.branch_key,
     p.product_key,
-    coalesce(c.customer_key, -1) AS customer_key
+    coalesce(c.customer_key, -1) AS customer_key,
+    p.product_match_count
 FROM int.int_sales s
-JOIN shared.dim_date d
+LEFT JOIN shared.dim_date d
     ON d.full_date = s.sold_at::date
-JOIN mart.dim_branch b
+LEFT JOIN mart.dim_branch b
     ON b.branch_code = s.branch_code
-JOIN mart.dim_product p
-    ON p.product_code = s.product_code
-   AND s.sold_at >= p.valid_from
-   AND s.sold_at < p.valid_to
+LEFT JOIN LATERAL (
+    SELECT
+        count(*)::integer AS product_match_count,
+        min(dp.product_key) AS product_key
+    FROM mart.dim_product dp
+    WHERE dp.product_code = s.product_code
+      AND s.sold_at >= dp.valid_from
+      AND s.sold_at < dp.valid_to
+) p ON true
 LEFT JOIN mart.dim_customer c
     ON c.customer_id = s.customer_id;
 */
