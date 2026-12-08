@@ -1,0 +1,124 @@
+Session 3 follow-up: backup/restore target guards and grants evidence.
+PostgreSQL 16, isolated test cluster using the Session 3 drill archive.
+The three refusal checks below are intentional; no original warehouse was modified.
+
+PostgreSQL 16 isolated guard regression. No warehouse database was modified.
+=== Existing disposable database before testing ===
+CREATE TABLE
+INSERT 0 1
+
+=== Reject a connection string before it can create or redirect a target ===
+Invalid restore target database name: use 1-63 lowercase letters, digits or underscores, beginning with a letter.
+Guard exit status: 2
+ connection_string_named_databases
+-----------------------------------
+                                 0
+(1 row)
+
+     current_database      | sentinel_rows | warehouse_written
+---------------------------+---------------+-------------------
+ campus_s3_review_existing |             1 | f
+(1 row)
+
+
+=== Reject an ambiguous backup source without creating an archive ===
+Invalid backup source database name: use 1-63 lowercase letters, digits or underscores, beginning with a letter.
+Guard exit status: 2; no archive created.
+
+=== Refuse a plain name that is already in use ===
+Create empty target: createdb --template=template0 --no-password -- campus_s3_review_existing
+createdb: error: database creation failed: ERROR:  database "campus_s3_review_existing" already exists
+Existing name refused; no restore ran.
+
+=== Bootstrap roles and restore into a new plain name ===
+BEGIN
+DO
+COMMIT
+Create empty target: createdb --template=template0 --no-password -- campus_s3_guard_verified
+Restore: pg_restore --exit-on-error --single-transaction --no-owner --no-password --dbname=campus_s3_guard_verified < $HOME/Downloads/campus_s3_drill_1796760042.dump
+Restore elapsed (pg_restore): 1.573 seconds
+Restored campus_s3_guard_verified. Verify totals, dependent views, policies, and manager logins before switching consumers.
+Pager usage is off.
+DO
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+ schemaname | tablename |     policyname     |          roles          |  cmd   |                                 qual
+------------+-----------+--------------------+-------------------------+--------+----------------------------------------------------------------------
+ mart       | fct_sales | campus_branch_read | {campus_branch_manager} | SELECT | (branch_key = ( SELECT access_ctl.my_branch_key() AS my_branch_key))
+(1 row)
+
+          relname          | relrowsecurity |       reloptions
+---------------------------+----------------+-------------------------
+ fct_sales                 | t              |
+ v_branch_month_term_sales | f              | {security_invoker=true}
+ v_net_sales               | f              | {security_invoker=true}
+(3 rows)
+
+ manager_assignments
+---------------------
+                   2
+(1 row)
+
+ summary_rows
+--------------
+           40
+(1 row)
+
+Pager usage is off.
+=== Branch-manager group: direct table/view grants ===
+ table_schema | table_name  |        grantee        | privilege_type | is_grantable
+--------------+-------------+-----------------------+----------------+--------------
+ mart         | dim_branch  | campus_branch_manager | SELECT         | NO
+ mart         | fct_sales   | campus_branch_manager | SELECT         | NO
+ mart         | v_net_sales | campus_branch_manager | SELECT         | NO
+(3 rows)
+
+=== Branch-manager group: effective object access (owner probe) ===
+           object_name           | object_exists | can_select | can_write
+---------------------------------+---------------+------------+-----------
+ access_ctl.manager_branch       | t             | f          | f
+ mart.dim_branch                 | t             | t          | f
+ mart.fct_sales                  | t             | t          | f
+ mart.mv_branch_month_term_sales | t             | f          | f
+ mart.v_branch_month_term_sales  | t             | f          | f
+ mart.v_net_sales                | t             | t          | f
+(6 rows)
+
+ mart_usage | access_schema_usage | own_branch_lookup | can_create_in_access_schema
+------------+---------------------+-------------------+-----------------------------
+ t          | t                   | t                 | f
+(1 row)
+
+DO
+
+=== Manager login against the restored database ===
+Pager usage is off.
+     login_role      |   effective_role    | rls_active
+---------------------+---------------------+------------
+ campus_mgr_bks_main | campus_mgr_bks_main | t
+(1 row)
+
+ visible_fact_rows
+-------------------
+              1915
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ BKS-MAIN    |  1915 | 615484.50
+(1 row)
+
+ visible_metric_rows
+---------------------
+                1915
+(1 row)
+
+DO
+
+=== A plain source database still backs up ===
+Backup: pg_dump --format=custom --no-password -- campus_s3_guard_verified > /tmp/tmp.caR0FqtDus/verified.dump
+Backup elapsed (pg_dump): 1.050 seconds
+Archive: /tmp/tmp.caR0FqtDus/verified.dump | 848078 bytes
