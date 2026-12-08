@@ -1,0 +1,110 @@
+Checklist 3.1 — Branch manager row-level security.
+Policy script: sql/07_security/01_row_level_security.sql. The same queries were run as three separate logins.
+
+PostgreSQL 16.15. Separate authenticated role connections, not SET ROLE.
+
+$ psql -X -U postgres -d campus_s3_drill_1796760042 -f sql/07_security/02_verify_branch_security.sql
+Pager usage is off.
+ login_role | effective_role | rls_active
+------------+----------------+------------
+ postgres   | postgres       | f
+(1 row)
+
+ visible_fact_rows
+-------------------
+              9359
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ BKS-MAIN    |  1915 | 615484.50
+ BKS-QPAV    |  1893 | 576834.00
+ CNT-CARP    |  2716 | 170271.00
+ CNT-TYK     |  2835 | 179005.00
+(4 rows)
+
+ visible_metric_rows
+---------------------
+                9359
+(1 row)
+
+DO
+
+$ psql -X -U campus_mgr_bks_main -d campus_s3_drill_1796760042 -f sql/07_security/02_verify_branch_security.sql
+Pager usage is off.
+     login_role      |   effective_role    | rls_active
+---------------------+---------------------+------------
+ campus_mgr_bks_main | campus_mgr_bks_main | t
+(1 row)
+
+ visible_fact_rows
+-------------------
+              1915
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ BKS-MAIN    |  1915 | 615484.50
+(1 row)
+
+ visible_metric_rows
+---------------------
+                1915
+(1 row)
+
+DO
+
+$ psql -X -U campus_mgr_cnt_tyk -d campus_s3_drill_1796760042 -f sql/07_security/02_verify_branch_security.sql
+Pager usage is off.
+     login_role     |   effective_role   | rls_active
+--------------------+--------------------+------------
+ campus_mgr_cnt_tyk | campus_mgr_cnt_tyk | t
+(1 row)
+
+ visible_fact_rows
+-------------------
+              2835
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ CNT-TYK     |  2835 | 179005.00
+(1 row)
+
+ visible_metric_rows
+---------------------
+                2835
+(1 row)
+
+DO
+
+Owner: role attributes and access map
+        rolname        | rolcanlogin | rolsuper | rolbypassrls
+-----------------------+-------------+----------+--------------
+ campus_branch_manager | f           | f        | f
+ campus_mgr_bks_main   | t           | f        | f
+ campus_mgr_cnt_tyk    | t           | f        | f
+(3 rows)
+
+     login_role      | branch_code
+---------------------+-------------
+ campus_mgr_bks_main | BKS-MAIN
+ campus_mgr_cnt_tyk  | CNT-TYK
+(2 rows)
+
+ schemaname | tablename |     policyname     | permissive |          roles          |  cmd   |                                 qual                                 | with_check
+------------+-----------+--------------------+------------+-------------------------+--------+----------------------------------------------------------------------+------------
+ mart       | fct_sales | campus_branch_read | PERMISSIVE | {campus_branch_manager} | SELECT | (branch_key = ( SELECT access_ctl.my_branch_key() AS my_branch_key)) |
+(1 row)
+
+
+Expected denial: manager reads private mapping.
+ERROR:  permission denied for table manager_branch
+
+Expected denial: manager tries to assume the other login.
+ERROR:  permission denied to set role "campus_mgr_cnt_tyk"
+
+Expected denial: all-branch materialized summary is private.
+ERROR:  permission denied for materialized view mv_branch_month_term_sales
+
+All checks completed.

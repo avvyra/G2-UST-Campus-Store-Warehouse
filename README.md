@@ -120,10 +120,33 @@ plans in the Joins, Sorting and Memory lab.
 | # | Task | Your work goes in | Lead |
 |---|---|---|---|
 | 1 | Row-level security: a branch manager sees only its own branch, tested as that role | `sql/07_security/` | Data Steward |
-| 2 | Lineage: how data flows from the source files to the dashboard | `docs/06_lineage_template.md` | Data Steward |
+| 2 | Lineage: from the source files to the governed metric and reports | `docs/06_lineage_template.md` | Data Steward |
 | 3 | Backup and recovery: back up, break a table on purpose, restore, record the time | `sql/08_ops/` | Performance Tuner |
 | 4 | Runbook: one page | `docs/07_runbook_template.md` | ETL Engineer, all |
 | 5 | Demo: the whole flow in 5 minutes | live | all |
+
+After the complete Session 2 build, apply the branch policy as the warehouse
+owner/admin. The example uses the local PostgreSQL 16 container on port `55432`;
+replace `campus_store_s2_full` with the database you built:
+
+```powershell
+psql -X -h 127.0.0.1 -p 55432 -U postgres -d campus_store_s2_full -v ON_ERROR_STOP=1 -f .\sql\07_security\01_row_level_security.sql
+psql -X -h 127.0.0.1 -p 55432 -U postgres -d campus_store_s2_full -f .\sql\07_security\02_verify_branch_security.sql
+psql -X -h 127.0.0.1 -p 55432 -U postgres -d campus_store_s2_full -f .\sql\07_security\03_verify_grants.sql
+psql -X -h 127.0.0.1 -p 55432 -U campus_mgr_bks_main -d campus_store_s2_full -f .\sql\07_security\02_verify_branch_security.sql
+psql -X -h 127.0.0.1 -p 55432 -U campus_mgr_cnt_tyk -d campus_store_s2_full -f .\sql\07_security\02_verify_branch_security.sql
+```
+
+On the supplied complete data, the owner sees **9,359** facts; the two manager
+logins see **1,915** and **2,835** for their own branches. Test with distinct
+logins, not a shared admin login. These lab roles have no passwords in the SQL;
+configure authentication on a shared server independently. The metric view
+honors the same row policy; the all-branch materialized summary is private.
+
+Use the [one-page runbook](docs/07_runbook_template.md), the
+[recovery commands](sql/08_ops/backup_and_restore.md), and the
+[Session 3 evidence index](evidence/session3_00_evidence_index.md). The live demo
+is separate and is not included in the repository evidence.
 
 ## How you know your numbers are right
 
