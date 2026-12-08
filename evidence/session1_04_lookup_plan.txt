@@ -1,0 +1,87 @@
+Session 1 | 1.10 fact key lookup plan
+Member: Rob Dela Rosa | Role: ETL Engineer
+Code commit tested: 504cb34c25f739b607e41e916e0075e0b6a76239
+Database: campus_s1_20261209_030821 | Run: 2026-12-09T03:08:21.808135
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    s.receipt_no,
+    s.line_no,
+    s.sold_at,
+    s.branch_code,
+    s.product_code,
+    s.customer_id,
+    s.txn_type,
+    s.quantity,
+    s.unit_price,
+    s.discount_amount,
+    s.line_amount,
+    s.payment_method,
+    s.source_updated_at,
+    d.date_key,
+    d.term_key,
+    b.branch_key,
+    p.product_key,
+    coalesce(c.customer_key, -1) AS customer_key,
+    p.product_match_count
+FROM int.int_sales s
+LEFT JOIN shared.dim_date d
+    ON d.full_date = s.sold_at::date
+LEFT JOIN mart.dim_branch b
+    ON b.branch_code = s.branch_code
+LEFT JOIN LATERAL (
+    SELECT
+        count(*)::integer AS product_match_count,
+        min(dp.product_key) AS product_key
+    FROM mart.dim_product dp
+    WHERE dp.product_code = s.product_code
+      AND s.sold_at >= dp.valid_from
+      AND s.sold_at < dp.valid_to
+) p ON true
+LEFT JOIN mart.dim_customer c
+    ON c.customer_id = s.customer_id;
+                                                                                 QUERY PLAN                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Hash Left Join  (cost=73.50..32190.33 rows=3888 width=288) (actual time=0.393..36.523 rows=8780 loops=1)
+   Hash Cond: (s.customer_id = c.customer_id)
+   Buffers: shared hit=17710
+   ->  Nested Loop Left Join  (cost=52.03..32158.56 rows=3888 width=284) (actual time=0.313..33.630 rows=8780 loops=1)
+         Buffers: shared hit=17709
+         ->  Hash Left Join  (cost=43.85..247.80 rows=3888 width=276) (actual time=0.271..8.008 rows=8780 loops=1)
+               Hash Cond: (s.branch_code = b.branch_code)
+               Buffers: shared hit=149
+               ->  Hash Left Join  (cost=22.38..216.03 rows=3888 width=272) (actual time=0.237..5.590 rows=8780 loops=1)
+                     Hash Cond: ((s.sold_at)::date = d.full_date)
+                     Buffers: shared hit=148
+                     ->  Seq Scan on int_sales s  (cost=0.00..182.88 rows=3888 width=264) (actual time=0.017..1.231 rows=8780 loops=1)
+                           Buffers: shared hit=144
+                     ->  Hash  (cost=15.50..15.50 rows=550 width=12) (actual time=0.184..0.185 rows=365 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 24kB
+                           Buffers: shared hit=4
+                           ->  Seq Scan on dim_date d  (cost=0.00..15.50 rows=550 width=12) (actual time=0.008..0.096 rows=365 loops=1)
+                                 Buffers: shared hit=4
+               ->  Hash  (cost=15.10..15.10 rows=510 width=36) (actual time=0.011..0.011 rows=4 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=1
+                     ->  Seq Scan on dim_branch b  (cost=0.00..15.10 rows=510 width=36) (actual time=0.004..0.005 rows=4 loops=1)
+                           Buffers: shared hit=1
+         ->  Aggregate  (cost=8.18..8.19 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=8780)
+               Buffers: shared hit=17560
+               ->  Index Scan using dim_product_product_code_valid_from_key on dim_product dp  (cost=0.15..8.17 rows=1 width=4) (actual time=0.002..0.002 rows=1 loops=8780)
+                     Index Cond: ((product_code = s.product_code) AND (valid_from <= s.sold_at))
+                     Filter: (s.sold_at < valid_to)
+                     Buffers: shared hit=17560
+   ->  Hash  (cost=15.10..15.10 rows=510 width=36) (actual time=0.060..0.061 rows=76 loops=1)
+         Buckets: 1024  Batches: 1  Memory Usage: 12kB
+         Buffers: shared hit=1
+         ->  Seq Scan on dim_customer c  (cost=0.00..15.10 rows=510 width=36) (actual time=0.012..0.030 rows=76 loops=1)
+               Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=546
+ Planning Time: 2.244 ms
+ Execution Time: 37.347 ms
+(38 rows)
+
+
+
+What this proves: The real fact lookup was measured without inserting rows. Top join: Hash Left Join. Buffers: shared hit=17710. Execution Time: 37.347 ms
