@@ -1,0 +1,183 @@
+Checklist 3.3 — Measured backup and restore.
+Commands: sql/08_ops/backup_and_restore.md. Tested using the same backup/restore wrappers in the repo.
+
+PostgreSQL 16.15. Intentional drop only in a disposable session3 drill database.
+=== Before backup: campus_s3_drill_1796760042 ===
+Pager usage is off.
+DO
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+ schemaname | tablename |     policyname     |          roles          |  cmd   |                                 qual
+------------+-----------+--------------------+-------------------------+--------+----------------------------------------------------------------------
+ mart       | fct_sales | campus_branch_read | {campus_branch_manager} | SELECT | (branch_key = ( SELECT access_ctl.my_branch_key() AS my_branch_key))
+(1 row)
+
+          relname          | relrowsecurity |       reloptions
+---------------------------+----------------+-------------------------
+ fct_sales                 | t              |
+ v_branch_month_term_sales | f              | {security_invoker=true}
+ v_net_sales               | f              | {security_invoker=true}
+(3 rows)
+
+ manager_assignments
+---------------------
+                   2
+(1 row)
+
+ summary_rows
+--------------
+           40
+(1 row)
+
+DO
+
+=== Expected safety guard: no explicit confirmation ===
+psql:/tmp/campus-s3/sql/08_ops/drill_drop_fact.sql:17: ERROR:  Refusing DROP without confirm_drill=YES
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE
+
+=== Backup in a new custom archive ===
+Backup: pg_dump --format=custom --no-password -- campus_s3_drill_1796760042 > $HOME/Downloads/campus_s3_drill_1796760042.dump
+Backup elapsed (pg_dump): 1.160 seconds
+Archive: $HOME/Downloads/campus_s3_drill_1796760042.dump | 848128 bytes
+
+=== Intentional damage, after the archive checks ===
+psql:/tmp/campus-s3/sql/08_ops/drill_drop_fact.sql:7: NOTICE:  drop cascades to 3 other objects
+DETAIL:  drop cascades to view mart.v_net_sales
+drop cascades to view mart.v_branch_month_term_sales
+drop cascades to materialized view mart.mv_branch_month_term_sales
+DROP TABLE
+ fact_missing | metric_missing | aggregate_view_missing | summary_missing | policy_missing
+--------------+----------------+------------------------+-----------------+----------------
+ t            | t              | t                      | t               | t
+(1 row)
+
+
+=== Restore to a new database, leave the damaged copy isolated ===
+Create empty target: createdb --template=template0 --no-password -- campus_s3_restore_1796760042
+Restore: pg_restore --exit-on-error --single-transaction --no-owner --no-password --dbname=campus_s3_restore_1796760042 < $HOME/Downloads/campus_s3_drill_1796760042.dump
+Restore elapsed (pg_restore): 1.394 seconds
+Restored campus_s3_restore_1796760042. Verify totals, dependent views, policies, and manager logins before switching consumers.
+
+=== After restore: campus_s3_restore_1796760042 ===
+Pager usage is off.
+DO
+ final_facts | final_net_sales |       fact_content_digest        | product_versions |      product_history_digest      | deleted_keys_preserved |         void_key_digest          | last_lsn |   last_watermark
+-------------+-----------------+----------------------------------+------------------+----------------------------------+------------------------+----------------------------------+----------+---------------------
+        9359 |      1541594.50 | dd2181557ca8e5394d9aa2d3015535b8 |               45 | c01493ab78ac1b7fc89ba5a8a767d7ea |                      3 | 2f36ccc0d173ff53447d94b4bb744ec9 | 48222510 | 2026-05-19 17:55:34
+(1 row)
+
+ schemaname | tablename |     policyname     |          roles          |  cmd   |                                 qual
+------------+-----------+--------------------+-------------------------+--------+----------------------------------------------------------------------
+ mart       | fct_sales | campus_branch_read | {campus_branch_manager} | SELECT | (branch_key = ( SELECT access_ctl.my_branch_key() AS my_branch_key))
+(1 row)
+
+          relname          | relrowsecurity |       reloptions
+---------------------------+----------------+-------------------------
+ fct_sales                 | t              |
+ v_branch_month_term_sales | f              | {security_invoker=true}
+ v_net_sales               | f              | {security_invoker=true}
+(3 rows)
+
+ manager_assignments
+---------------------
+                   2
+(1 row)
+
+ summary_rows
+--------------
+           40
+(1 row)
+
+DO
+
+Owner checks and signatures match exactly.
+
+=== Restored DB separate login: campus_mgr_bks_main ===
+Pager usage is off.
+     login_role      |   effective_role    | rls_active
+---------------------+---------------------+------------
+ campus_mgr_bks_main | campus_mgr_bks_main | t
+(1 row)
+
+ visible_fact_rows
+-------------------
+              1915
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ BKS-MAIN    |  1915 | 615484.50
+(1 row)
+
+ visible_metric_rows
+---------------------
+                1915
+(1 row)
+
+DO
+
+=== Restored DB separate login: campus_mgr_cnt_tyk ===
+Pager usage is off.
+     login_role     |   effective_role   | rls_active
+--------------------+--------------------+------------
+ campus_mgr_cnt_tyk | campus_mgr_cnt_tyk | t
+(1 row)
+
+ visible_fact_rows
+-------------------
+              2835
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ CNT-TYK     |  2835 | 179005.00
+(1 row)
+
+ visible_metric_rows
+---------------------
+                2835
+(1 row)
+
+DO
+
+No policies, views or grants needed manual repair on this same-cluster restore.
+
+=== Additional new-cluster verification and fresh build time ===
+Clean PostgreSQL 16 cluster, no network. Role bootstrap before restoring database-local ACLs.
+0
+BEGIN
+DO
+COMMIT
+Create empty target: createdb --template=template0 --no-password -- campus_s3_new_cluster_restore
+Restore: pg_restore --exit-on-error --single-transaction --no-owner --no-password --dbname=campus_s3_new_cluster_restore < $HOME/Downloads/campus_s3_drill_1796760042.dump
+Restore elapsed (pg_restore): 1.261 seconds
+Restored campus_s3_new_cluster_restore. Verify totals, dependent views, policies, and manager logins before switching consumers.
+Owner fingerprint, RLS, grants and summary match the original.
+Pager usage is off.
+     login_role      |   effective_role    | rls_active
+---------------------+---------------------+------------
+ campus_mgr_bks_main | campus_mgr_bks_main | t
+(1 row)
+
+ visible_fact_rows
+-------------------
+              1915
+(1 row)
+
+ branch_code | lines | net_sales
+-------------+-------+-----------
+ BKS-MAIN    |  1915 | 615484.50
+(1 row)
+
+ visible_metric_rows
+---------------------
+                1915
+(1 row)
+
+DO
+
+=== Timed fresh full build, including the summary and security ===
+Build elapsed (load, summary, and policy): 5.894 seconds

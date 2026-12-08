@@ -47,10 +47,10 @@ Graded on: row-level security tested as the role · lineage diagram · a recover
 | # | Show this |
 |---|---|
 | 3.1 | **Row-level security.** The role, grants and policy. The same query run as the branch manager and as the owner, with different results. |
-| 3.2 | **Lineage.** One diagram from the source files to the dashboard. |
+| 3.2 | **Lineage.** One diagram from the source files through the mart and the governed metric to the reports (or the optional dashboard). |
 | 3.3 | **Recovery drill.** Backup command, size and time. What you broke. Restore command and time. Totals before and after. What you had to fix after the restore. |
 | 3.4 | **Runbook.** The one-page runbook. |
-| 3.5 | **Demo.** Done live in the lab, 5 minutes: load a change, show a test catching a bad row, answer one question on the dashboard, log in as a branch manager. |
+| 3.5 | **Demo.** Done live in the lab, 5 minutes: load a change, show a test catching a bad row, answer one question using the governed metric query (or optional dashboard), log in as a branch manager. |
 
 ## Last page
 
