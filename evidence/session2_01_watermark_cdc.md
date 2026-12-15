@@ -47,14 +47,16 @@ Selected columns from the two `audit.watermark_sales_batches` rows:
 | First | 2026-04-30 16:58:03 | 2026-05-07 17:55:31 | 195 | 188 | 5 | 1 | 1 | 0 |
 | Rerun | 2026-05-07 17:55:31 | 2026-05-07 17:55:31 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-| Run | Facts before | Facts after | Line amounts before | Inserted line amounts | Correction delta | Line amounts after |
-|---|---:|---:|---:|---:|---:|---:|
-| First | 8,780 | 8,968 | 1,496,659.80 | 27,186.30 | 210.00 | 1,524,056.10 |
-| Rerun | 8,968 | 8,968 | 1,524,056.10 | 0.00 | 0.00 | 1,524,056.10 |
+| Run | Facts before | Facts after | Gross line amounts before | Net sales before | Inserted gross line amounts | Correction delta | Gross line amounts after | Net sales after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| First | 8,780 | 8,968 | 1,496,659.80 | 1,467,081.20 | 27,186.30 | 210.00 | 1,524,056.10 | 1,494,477.50 |
+| Rerun | 8,968 | 8,968 | 1,524,056.10 | 1,494,477.50 | 0.00 | 0.00 | 1,524,056.10 | 1,494,477.50 |
 
-These are gross fact line amounts, not the governed net sales metric. The
-checkpoint advanced after the first run; a second run of the **loader only**
-made no fact or watermark changes. The reconciliation query returned:
+Gross amounts are shown separately from net sales, which applies the governed
+SALE-minus-REFUND definition. The checkpoint advanced after the first run; a
+second run of the **loader only** made no fact or watermark changes. The
+net figures are from an independent source-CSV replay that matches the
+audited fact counts and gross amounts. The reconciliation query returned:
 
 ```text
  batch_id | unexplained_source_rows | unexplained_fact_rows | unexplained_pesos
