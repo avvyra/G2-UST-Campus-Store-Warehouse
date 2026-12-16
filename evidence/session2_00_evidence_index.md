@@ -15,7 +15,8 @@ Reproduction commands: [Session 2 run order](../docs/08_session2_run_order.md).
 | 2.7 | Same log, file 06: March 17 changes from 27 to 41 lines and ₱6,139.00 to ₱6,895.00 in gross line amounts. Zero other days change. The second backfill inserts zero lines. |
 | 2.8 | See the layer map below. |
 | 2.9 | [Business question outputs](session2_03_business_questions.txt): Q1–Q6, checked totals, ranks, month-over-month changes, running totals and moving averages. Each grouping level in Q1 and Q2 independently reconciles to ₱1,541,594.50. |
-| 2.10–2.11 | Same analytics log: the direct net sales total and the sum of per-branch totals both return ₱1,541,594.50 from the one [governed metric view](../sql/03_marts/04_metric_net_sales.sql). No dashboard was built. |
+| 2.10 | [Governed metric evidence](session2_03_business_questions.txt): the direct net sales total and the sum of per-branch totals both return ₱1,541,594.50 from the one [governed metric view](../sql/03_marts/04_metric_net_sales.sql). |
+| 2.11 | Dashboard optional; none was built. Per the course-site update, the governed-metric queries in 2.10 are sufficient. |
 | 2.12 | [Q4a plans](session2_04_performance_q4.txt): the live query scans and aggregates receipt lines; the materialized-input plan scans the smaller summary. On this run both return 48 rows. Top-node shared hits fell from 340 to 8; execution time was 14.795 ms versus 0.760 ms. The aggregate inputs had zero mismatched rows. Timings are for this test run and exclude summary refresh cost. |
 
 Q5 interpretation: In the observed in-term Monday–Saturday data, average daily

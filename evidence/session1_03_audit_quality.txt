@@ -577,6 +577,16 @@ CROSS JOIN key_reconciliation k;
         8815 |                     8780 |      8780 |            20 |                   12 |                     3 | t                       |                              0 |                             0 |   1505780.60 |               1825.80 |                 965.00 |               6330.00 |                 1496659.80 |                               0.00 |                                     0.00 |                            0.00 |                        0 |                           0 | t
 (1 row)
 
+The audit's `loaded_source_winner_pesos` is gross line amount. An independent
+source-CSV replay matching the audit's 8,780 accepted rows and gross total
+calculates checkpoint net sales at **₱1,467,081.20**, using the governed
+SALE-minus-REFUND definition. The equivalent database check is:
+
+```sql
+SELECT sum(CASE txn_type WHEN 'REFUND' THEN -line_amount ELSE line_amount END) AS net_sales
+FROM mart.fct_sales;
+```
+
 
 
 -- This reconciliation accounts for every source sale row and peso. It also

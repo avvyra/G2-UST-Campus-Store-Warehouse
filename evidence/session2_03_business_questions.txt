@@ -1,4 +1,4 @@
-Checklist 2.9–2.11: Q1–Q6 and two governed metric queries.
+Checklist 2.9: Q1–Q6. Checklist 2.10: governed metric queries. No dashboard for 2.11.
 Captured on PostgreSQL 16.15 from the Session 2 working tree after merged Session 1 (69820a0). Commands: docs/08_session2_run_order.md.
 
 === Q1: branch type, branch, term, and ROLLUP subtotals ===
@@ -789,7 +789,7 @@ SELECT 36
  CN-0012      | new          |      25.00 | 2026-05-15 06:00:00 | 9999-12-31 00:00:00 |             10 |    250.00
 (6 rows)
 
-=== Governed metric evidence: direct total and sum of branch totals ===
+=== 2.10: Governed metric — direct total and sum of branch totals ===
  direct_net_sales
 ------------------
        1541594.50

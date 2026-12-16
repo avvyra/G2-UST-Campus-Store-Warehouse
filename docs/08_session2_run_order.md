@@ -76,6 +76,6 @@ psql -X @connection -d $rebuild -v ON_ERROR_STOP=1 -f .\sql\05_cdc\replay_sessio
   two aggregate inputs are identical. Routine Q4 uses the live view, so it does
   not depend on refreshing a cache after every load.
 - The dashboard is **optional** per the course-site update. The two queries
-  over `mart.v_net_sales` provide the governed-metric evidence (2.10–2.11).
+  over `mart.v_net_sales` provide the governed-metric evidence for 2.10.
 - See `evidence/session2_00_evidence_index.md` for the checklist map and output
   interpretations, and `docs/03_ADR-001_architecture.md` for the modeling choices.
